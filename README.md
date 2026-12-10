@@ -57,14 +57,17 @@ python -m lab init
 # Fetch pool universe (top 30 by volume/liquidity)
 python -m lab universe fetch --top 30 --save
 
-# Fetch 180 days of 4h OHLCV data
-python -m lab fetch ohlcv --all --days 180
+# Fetch 180 days of all timeframes (15m, 1h, 4h, 1d)
+python -m lab fetch ohlcv --all --days 180 --tf all
 
-# Run backtest with example strategy
-python -m lab backtest run --all --save
+# Run backtest with Dip Desk Long strategy
+python -m lab backtest run --all --strategy dip_long --save
 
-# Generate signals
-python -m lab signals generate --all
+# Or with the EMA crossover example
+python -m lab backtest run --all --strategy ema_cross --save
+
+# Generate signals with Dip Desk Long strategy
+python -m lab signals generate --all --strategy dip_long
 
 # Check Jupiter quote for a token
 python -m lab quote get <TOKEN_MINT> --amount 1000
@@ -144,11 +147,11 @@ This project uses the Coingecko Pro API (Analyst plan required) for:
    - Retrieve pool metadata including DEX, tokens, fees
 
 2. **OHLCV Data** (`GET /onchain/networks/solana/pools/{address}/ohlcv/{timeframe}`)
-   - 15-minute candles: `minute?aggregate=15` (limited history ~1-2 weeks)
+   - 15-minute candles: `minute?aggregate=15` (92 bars per page, paginated)
    - 1-hour candles: `hour?aggregate=1`
    - 4-hour candles: `hour?aggregate=4`
    - Daily candles: `day` (UTC aligned)
-   - Paginate backwards using `before_timestamp` for full history
+   - All timeframes paginate backwards using `before_timestamp` for full history
 
 **Rate Limiting**: The client implements automatic rate limiting (default 500 req/min) with exponential backoff on errors.
 
@@ -173,7 +176,7 @@ The strategies were originally designed for CEX (BTC/ETH on BingX). These adapta
 | **Daily candles** | UTC-aligned (not exchange's 16:00 UTC) |
 | **Signal evaluation** | On closed 15m candles; entry = that close |
 | **VWAP volume** | Uses USD volume from Coingecko |
-| **Gap handling** | Forward-fill close with zero volume |
+| **Gap handling** | Gaps are preserved; strategy skips missing bars |
 | **Costs** | Pool fee + slippage estimate in results |
 | **Short positions** | Paper-only (labeled in output) |
 | **Zone dedup** | Relative precision (not 4 decimals) for tiny-price tokens |
@@ -189,7 +192,11 @@ The strategies were originally designed for CEX (BTC/ETH on BingX). These adapta
 
 ### Effective Backtest Window
 
-Coingecko's 15m data has limited history (~1-2 weeks typically). The effective backtest window is constrained by the shortest timeframe available. The system logs the actual date range when running backtests.
+All timeframes are paginated to fetch full history (use `--days N` to control). The effective backtest window depends on pool age and Coingecko's data availability. The system logs the actual date range when running backtests.
+
+## Results
+
+> ⚠️ **Results pending** – Run backtests on your selected pool universe to populate this section.
 
 ## Project Structure
 

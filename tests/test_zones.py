@@ -9,7 +9,8 @@ from lab.indicators.zones import (
     FVGZone,
     ZoneType,
     ZoneSide,
-    detect_fvg_zones,
+    detect_fvg_zones_pit,
+    get_valid_zones_at,
     check_zone_touch,
     pick_zone,
 )
@@ -45,7 +46,7 @@ class TestFVGDetection:
             (106, 110, 105, 109, 1000),
         ])
         
-        zones = detect_fvg_zones(df, ZoneSide.LONG)
+        zones = detect_fvg_zones_pit(df, ZoneSide.LONG)
         
         assert len(zones) >= 1
         assert zones[0].zone_type == ZoneType.FVG
@@ -60,7 +61,7 @@ class TestFVGDetection:
             (103, 105, 100, 102, 1000),
         ])
         
-        zones = detect_fvg_zones(df, ZoneSide.SHORT)
+        zones = detect_fvg_zones_pit(df, ZoneSide.SHORT)
         
         assert len(zones) >= 1
         assert zones[0].zone_type == ZoneType.FVG
@@ -75,12 +76,12 @@ class TestFVGDetection:
             (106, 108, 104, 107, 1000),
         ])
         
-        zones = detect_fvg_zones(df, ZoneSide.LONG)
+        zones = detect_fvg_zones_pit(df, ZoneSide.LONG)
         
         assert len(zones) == 0
 
-    def test_bullish_fvg_invalidation(self) -> None:
-        """Test bullish FVG invalidated by close below zone.lo."""
+    def test_bullish_fvg_invalidation_marked(self) -> None:
+        """Test bullish FVG invalidation: invalid_from is set when close < lo."""
         df = make_1h_df([
             (100, 102, 99, 101, 1000),
             (101, 105, 100, 104, 1000),
@@ -89,9 +90,24 @@ class TestFVGDetection:
             (108, 109, 100, 101, 1000),
         ])
         
-        zones = detect_fvg_zones(df, ZoneSide.LONG)
+        zones = detect_fvg_zones_pit(df, ZoneSide.LONG)
         
-        assert len(zones) == 0
+        invalidated = [z for z in zones if z.invalid_from is not None]
+        assert len(invalidated) >= 1
+
+    def test_zone_valid_from_set(self) -> None:
+        """Test zone valid_from is set to c3 close time."""
+        df = make_1h_df([
+            (100, 102, 99, 101, 1000),
+            (101, 105, 100, 104, 1000),
+            (106, 110, 105, 109, 1000),
+        ])
+        
+        zones = detect_fvg_zones_pit(df, ZoneSide.LONG)
+        
+        assert len(zones) >= 1
+        c3_close_time = df.iloc[2]["timestamp"] + timedelta(hours=1)
+        assert zones[0].valid_from == c3_close_time
 
     def test_ifvg_flip(self) -> None:
         """Test IFVG: bearish FVG flips when close > hi, then valid for longs."""
@@ -103,10 +119,64 @@ class TestFVGDetection:
             (114, 118, 112, 116, 1000),
         ])
         
-        zones = detect_fvg_zones(df, ZoneSide.LONG)
+        zones = detect_fvg_zones_pit(df, ZoneSide.LONG)
         
         ifvg_zones = [z for z in zones if z.zone_type == ZoneType.IFVG]
         assert len(ifvg_zones) >= 1
+        assert ifvg_zones[0].flip_time is not None
+
+
+class TestPointInTime:
+    """Test point-in-time zone validity."""
+
+    def test_zone_not_valid_before_formation(self) -> None:
+        """Zone not valid before it forms."""
+        df = make_1h_df([
+            (100, 102, 99, 101, 1000),
+            (101, 105, 100, 104, 1000),
+            (106, 110, 105, 109, 1000),
+        ])
+        
+        zones = detect_fvg_zones_pit(df, ZoneSide.LONG)
+        assert len(zones) >= 1
+        
+        before = zones[0].valid_from - timedelta(hours=1)
+        valid = get_valid_zones_at(zones, before, df)
+        assert len(valid) == 0
+
+    def test_zone_valid_after_formation(self) -> None:
+        """Zone valid after it forms."""
+        df = make_1h_df([
+            (100, 102, 99, 101, 1000),
+            (101, 105, 100, 104, 1000),
+            (106, 110, 105, 109, 1000),
+        ])
+        
+        zones = detect_fvg_zones_pit(df, ZoneSide.LONG)
+        assert len(zones) >= 1
+        
+        at_formation = zones[0].valid_from
+        valid = get_valid_zones_at(zones, at_formation, df)
+        assert zones[0] in valid
+
+    def test_zone_not_valid_after_invalidation(self) -> None:
+        """Zone not valid after invalidation."""
+        df = make_1h_df([
+            (100, 102, 99, 101, 1000),
+            (101, 105, 100, 104, 1000),
+            (106, 110, 105, 109, 1000),
+            (109, 110, 108, 109, 1000),
+            (108, 109, 100, 101, 1000),
+        ])
+        
+        zones = detect_fvg_zones_pit(df, ZoneSide.LONG)
+        
+        invalidated = [z for z in zones if z.invalid_from is not None]
+        if invalidated:
+            zone = invalidated[0]
+            after = zone.invalid_from + timedelta(hours=1)
+            valid = get_valid_zones_at([zone], after, df)
+            assert zone not in valid
 
 
 class TestZoneTouch:
@@ -119,7 +189,7 @@ class TestZoneTouch:
             hi=105.0,
             zone_type=ZoneType.FVG,
             side=ZoneSide.LONG,
-            created_at=datetime.now(),
+            valid_from=datetime(2026, 1, 1, 1, 0),
             bar_index=0,
         )
         
@@ -141,7 +211,7 @@ class TestZoneTouch:
             hi=105.0,
             zone_type=ZoneType.FVG,
             side=ZoneSide.LONG,
-            created_at=datetime.now(),
+            valid_from=datetime(2026, 1, 1, 1, 0),
             bar_index=0,
         )
         
@@ -163,7 +233,7 @@ class TestZoneTouch:
             hi=105.0,
             zone_type=ZoneType.FVG,
             side=ZoneSide.SHORT,
-            created_at=datetime.now(),
+            valid_from=datetime(2026, 1, 1, 1, 0),
             bar_index=0,
         )
         
@@ -185,9 +255,9 @@ class TestZonePick:
     def test_pick_highest_score(self) -> None:
         """Test picking zone with highest score."""
         z1 = FVGZone(lo=100, hi=102, zone_type=ZoneType.FVG, side=ZoneSide.LONG, 
-                     created_at=datetime.now(), bar_index=0)
+                     valid_from=datetime(2026, 1, 1, 1, 0), bar_index=0)
         z2 = FVGZone(lo=103, hi=108, zone_type=ZoneType.FVG, side=ZoneSide.LONG,
-                     created_at=datetime.now(), bar_index=0)
+                     valid_from=datetime(2026, 1, 1, 1, 0), bar_index=0)
         
         result = pick_zone([z1, z2], ZoneSide.LONG)
         
@@ -196,7 +266,7 @@ class TestZonePick:
     def test_pure_ifvg_skipped(self) -> None:
         """Test pure IFVG zone is skipped (F3 rule)."""
         z1 = FVGZone(lo=100, hi=105, zone_type=ZoneType.IFVG, side=ZoneSide.LONG,
-                     created_at=datetime.now(), bar_index=0)
+                     valid_from=datetime(2026, 1, 1, 1, 0), bar_index=0)
         
         result = pick_zone([z1], ZoneSide.LONG)
         
@@ -205,9 +275,9 @@ class TestZonePick:
     def test_fvg_plus_ifvg_not_skipped(self) -> None:
         """Test FVG + IFVG is valid."""
         z1 = FVGZone(lo=100, hi=105, zone_type=ZoneType.FVG, side=ZoneSide.LONG,
-                     created_at=datetime.now(), bar_index=0)
+                     valid_from=datetime(2026, 1, 1, 1, 0), bar_index=0)
         z2 = FVGZone(lo=102, hi=107, zone_type=ZoneType.IFVG, side=ZoneSide.LONG,
-                     created_at=datetime.now(), bar_index=0)
+                     valid_from=datetime(2026, 1, 1, 1, 0), bar_index=0)
         
         result = pick_zone([z1, z2], ZoneSide.LONG)
         
@@ -220,7 +290,7 @@ class TestZoneKey:
     def test_zone_key_relative_precision(self) -> None:
         """Test zone key uses relative precision for tiny prices."""
         z1 = FVGZone(lo=0.00001234, hi=0.00001256, zone_type=ZoneType.FVG,
-                     side=ZoneSide.LONG, created_at=datetime.now(), bar_index=0)
+                     side=ZoneSide.LONG, valid_from=datetime(2026, 1, 1, 1, 0), bar_index=0)
         
         key = z1.zone_key(precision_digits=4)
         
@@ -230,8 +300,8 @@ class TestZoneKey:
     def test_zone_key_uniqueness(self) -> None:
         """Test different zones have different keys."""
         z1 = FVGZone(lo=100.0, hi=105.0, zone_type=ZoneType.FVG,
-                     side=ZoneSide.LONG, created_at=datetime.now(), bar_index=0)
+                     side=ZoneSide.LONG, valid_from=datetime(2026, 1, 1, 1, 0), bar_index=0)
         z2 = FVGZone(lo=100.0, hi=106.0, zone_type=ZoneType.FVG,
-                     side=ZoneSide.LONG, created_at=datetime.now(), bar_index=0)
+                     side=ZoneSide.LONG, valid_from=datetime(2026, 1, 1, 1, 0), bar_index=0)
         
         assert z1.zone_key() != z2.zone_key()

@@ -1,8 +1,9 @@
 """Coingecko API client with rate limiting and retry logic."""
 
 import asyncio
+import logging
 import time
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 from tenacity import (
@@ -12,13 +13,15 @@ from tenacity import (
     wait_exponential,
 )
 
-from lab.config import get_settings
 from lab.coingecko.schemas import (
     MegafilterResponse,
+    OHLCVDataPoint,
     OHLCVResponse,
     PoolOHLCV,
-    OHLCVDataPoint,
 )
+from lab.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class RateLimiter:
@@ -45,16 +48,16 @@ class CoingeckoClient:
 
     def __init__(
         self,
-        api_key: Optional[str] = None,
-        base_url: Optional[str] = None,
-        rate_limit_rpm: Optional[int] = None,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        rate_limit_rpm: int | None = None,
     ):
         settings = get_settings()
         self.api_key = api_key or settings.coingecko_api_key
         self.base_url = base_url or settings.coingecko_base_url
         self.rate_limiter = RateLimiter(rate_limit_rpm or settings.coingecko_rate_limit_rpm)
-        
-        self._client: Optional[httpx.AsyncClient] = None
+
+        self._client: httpx.AsyncClient | None = None
 
     async def __aenter__(self) -> "CoingeckoClient":
         self._client = httpx.AsyncClient(
@@ -79,7 +82,7 @@ class CoingeckoClient:
         return self._client
 
     @retry(
-        retry=retry_if_exception_type((httpx.HTTPStatusError, httpx.TimeoutException)),
+        retry=retry_if_exception_type((httpx.TimeoutException, httpx.ConnectError)),
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=2, max=30),
         reraise=True,
@@ -88,11 +91,11 @@ class CoingeckoClient:
         self,
         method: str,
         path: str,
-        params: Optional[dict[str, Any]] = None,
+        params: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Make a rate-limited API request with retry logic."""
+        """Make a rate-limited API request with retry logic for transient errors only."""
         await self.rate_limiter.acquire()
-        
+
         response = await self.client.request(method, path, params=params)
         response.raise_for_status()
         return response.json()
@@ -100,40 +103,113 @@ class CoingeckoClient:
     async def get_megafilter(
         self,
         networks: str = "solana",
-        min_reserve_usd: Optional[float] = None,
-        min_volume_24h_usd: Optional[float] = None,
+        reserve_usd_min: float | None = None,
+        h24_volume_usd_min: float | None = None,
         page: int = 1,
-        per_page: int = 50,
-        sort: str = "h24_volume_usd_liquidity_desc",
+        sort: str = "h24_volume_usd_desc",
         include: str = "base_token,quote_token,dex",
     ) -> MegafilterResponse:
         """
         Fetch pools using the megafilter endpoint.
-        
+
         GET /onchain/pools/megafilter
+
+        Note: API returns max 20 pools per page (fixed, per_page not supported).
+        Valid sort values: h24_volume_usd_desc, reserve_in_usd_desc, etc.
+        Valid filter params: reserve_in_usd_min, h24_volume_usd_min, etc.
         """
         settings = get_settings()
-        
+
         params: dict[str, Any] = {
             "networks": networks,
             "page": page,
-            "per_page": per_page,
             "sort": sort,
             "include": include,
         }
-        
-        if min_reserve_usd is not None:
-            params["min_reserve_in_usd"] = min_reserve_usd
+
+        if reserve_usd_min is not None:
+            params["reserve_in_usd_min"] = reserve_usd_min
         elif settings.universe_min_liquidity_usd > 0:
-            params["min_reserve_in_usd"] = settings.universe_min_liquidity_usd
-            
-        if min_volume_24h_usd is not None:
-            params["min_h24_volume_usd"] = min_volume_24h_usd
+            params["reserve_in_usd_min"] = settings.universe_min_liquidity_usd
+
+        if h24_volume_usd_min is not None:
+            params["h24_volume_usd_min"] = h24_volume_usd_min
         elif settings.universe_min_volume_24h_usd > 0:
-            params["min_h24_volume_usd"] = settings.universe_min_volume_24h_usd
+            params["h24_volume_usd_min"] = settings.universe_min_volume_24h_usd
 
         data = await self._request("GET", "/onchain/pools/megafilter", params=params)
         return MegafilterResponse.model_validate(data)
+
+    async def get_megafilter_all_pages(
+        self,
+        networks: str = "solana",
+        reserve_usd_min: float | None = None,
+        h24_volume_usd_min: float | None = None,
+        max_pools: int = 100,
+        sort: str = "h24_volume_usd_desc",
+        include: str = "base_token,quote_token,dex",
+        exclude_stable_stable: bool = True,
+    ) -> MegafilterResponse:
+        """
+        Fetch pools from multiple pages of megafilter.
+
+        Args:
+            networks: Network to filter (default: solana)
+            reserve_usd_min: Minimum reserve in USD
+            h24_volume_usd_min: Minimum 24h volume in USD
+            max_pools: Maximum pools to return
+            sort: Sort order
+            include: Related data to include
+            exclude_stable_stable: Filter out stable-stable pairs
+
+        Returns:
+            Combined MegafilterResponse from all pages
+        """
+        all_pools = []
+        all_included = []
+        page = 1
+        per_page = 20
+
+        while len(all_pools) < max_pools:
+            response = await self.get_megafilter(
+                networks=networks,
+                reserve_usd_min=reserve_usd_min,
+                h24_volume_usd_min=h24_volume_usd_min,
+                page=page,
+                sort=sort,
+                include=include,
+            )
+
+            if not response.data:
+                break
+
+            for pool in response.data:
+                if exclude_stable_stable:
+                    name = pool.attributes.name.upper()
+                    if self._is_stable_stable(name):
+                        continue
+
+                all_pools.append(pool)
+
+                if len(all_pools) >= max_pools:
+                    break
+
+            if response.included:
+                all_included.extend(response.included)
+
+            if len(response.data) < per_page:
+                break
+
+            page += 1
+
+        return MegafilterResponse(data=all_pools[:max_pools], included=all_included)
+
+    def _is_stable_stable(self, name: str) -> bool:
+        """Check if pool is stable-stable pair."""
+        stables = {"USDC", "USDT", "DAI", "BUSD", "TUSD", "USDP", "FRAX", "LUSD", "SUSD", "GUSD", "PYUSD"}
+        parts = name.replace("/", " ").replace("-", " ").split()
+        stable_count = sum(1 for p in parts if p in stables)
+        return stable_count >= 2
 
     async def get_pool_ohlcv(
         self,
@@ -142,22 +218,22 @@ class CoingeckoClient:
         timeframe: str = "hour",
         aggregate: int = 4,
         limit: int = 1000,
-        before_timestamp: Optional[int] = None,
+        before_timestamp: int | None = None,
         currency: str = "usd",
     ) -> OHLCVResponse:
         """
         Fetch OHLCV data for a pool.
-        
+
         GET /onchain/networks/{network}/pools/{pool_address}/ohlcv/{timeframe}
         """
         path = f"/onchain/networks/{network}/pools/{pool_address}/ohlcv/{timeframe}"
-        
+
         params: dict[str, Any] = {
             "aggregate": aggregate,
             "limit": limit,
             "currency": currency,
         }
-        
+
         if before_timestamp is not None:
             params["before_timestamp"] = before_timestamp
 
@@ -170,24 +246,24 @@ class CoingeckoClient:
         network: str = "solana",
         aggregate: int = 15,
         limit: int = 1000,
-        before_timestamp: Optional[int] = None,
+        before_timestamp: int | None = None,
         currency: str = "usd",
     ) -> OHLCVResponse:
         """
         Fetch minute-based OHLCV data for a pool.
-        
+
         GET /onchain/networks/{network}/pools/{pool_address}/ohlcv/minute
-        
-        Note: Minute data has limited history (~1-2 weeks typically).
+
+        Note: Minute data supports pagination with before_timestamp for 200+ days.
         """
         path = f"/onchain/networks/{network}/pools/{pool_address}/ohlcv/minute"
-        
+
         params: dict[str, Any] = {
             "aggregate": aggregate,
             "limit": limit,
             "currency": currency,
         }
-        
+
         if before_timestamp is not None:
             params["before_timestamp"] = before_timestamp
 
@@ -198,24 +274,24 @@ class CoingeckoClient:
         self,
         pool_address: str,
         network: str = "solana",
-        limit: int = 365,
-        before_timestamp: Optional[int] = None,
+        limit: int = 183,
+        before_timestamp: int | None = None,
         currency: str = "usd",
     ) -> OHLCVResponse:
         """
         Fetch daily OHLCV data for a pool.
-        
+
         GET /onchain/networks/{network}/pools/{pool_address}/ohlcv/day
-        
-        Note: Daily candles are in UTC.
+
+        Note: Daily candles are in UTC. API returns max 183 per page.
         """
         path = f"/onchain/networks/{network}/pools/{pool_address}/ohlcv/day"
-        
+
         params: dict[str, Any] = {
             "limit": limit,
             "currency": currency,
         }
-        
+
         if before_timestamp is not None:
             params["before_timestamp"] = before_timestamp
 
@@ -229,11 +305,12 @@ class CoingeckoClient:
         timeframe: str = "hour",
         aggregate: int = 4,
         max_candles: int = 5000,
-        min_timestamp: Optional[int] = None,
+        min_timestamp: int | None = None,
+        drop_last_candle: bool = True,
     ) -> PoolOHLCV:
         """
         Fetch complete OHLCV history by paginating backwards.
-        
+
         Args:
             pool_address: The pool address
             network: Network name (default: solana)
@@ -241,50 +318,199 @@ class CoingeckoClient:
             aggregate: Aggregation factor (default: 4 for 4h candles)
             max_candles: Maximum candles to fetch
             min_timestamp: Stop fetching when reaching this timestamp
-        
+            drop_last_candle: Drop the still-forming candle (default: True)
+
         Returns:
             PoolOHLCV with all fetched data
         """
         all_data: list[OHLCVDataPoint] = []
-        before_timestamp: Optional[int] = None
-        
+        before_timestamp: int | None = None
+
         while len(all_data) < max_candles:
-            response = await self.get_pool_ohlcv(
-                pool_address=pool_address,
-                network=network,
-                timeframe=timeframe,
-                aggregate=aggregate,
-                limit=1000,
-                before_timestamp=before_timestamp,
-            )
-            
+            try:
+                response = await self.get_pool_ohlcv(
+                    pool_address=pool_address,
+                    network=network,
+                    timeframe=timeframe,
+                    aggregate=aggregate,
+                    limit=1000,
+                    before_timestamp=before_timestamp,
+                )
+            except Exception as e:
+                logger.warning(f"OHLCV fetch error for {pool_address}: {e}")
+                break
+
             datapoints = response.to_datapoints()
             if not datapoints:
                 break
-            
+
             all_data.extend(datapoints)
-            
+
             earliest = min(d.timestamp for d in datapoints)
             before_timestamp = earliest
-            
+
             if min_timestamp and earliest <= min_timestamp:
                 break
-            
+
             if len(datapoints) < 1000:
                 break
-        
+
         seen_timestamps: set[int] = set()
         unique_data: list[OHLCVDataPoint] = []
         for dp in all_data:
             if dp.timestamp not in seen_timestamps:
                 seen_timestamps.add(dp.timestamp)
                 unique_data.append(dp)
-        
+
         unique_data.sort(key=lambda x: x.timestamp)
-        
+
+        if drop_last_candle and unique_data:
+            unique_data = unique_data[:-1]
+
         return PoolOHLCV(
             pool_address=pool_address,
             timeframe=f"{aggregate}h" if timeframe == "hour" else f"{aggregate}{timeframe}",
+            data=unique_data,
+        )
+
+    async def fetch_full_15m_history(
+        self,
+        pool_address: str,
+        network: str = "solana",
+        max_candles: int = 50000,
+        min_timestamp: int | None = None,
+        drop_last_candle: bool = True,
+    ) -> PoolOHLCV:
+        """
+        Fetch complete 15m OHLCV history by paginating backwards.
+
+        15m data supports pagination for 200+ days of history.
+
+        Args:
+            pool_address: The pool address
+            network: Network name (default: solana)
+            max_candles: Maximum candles to fetch
+            min_timestamp: Stop fetching when reaching this timestamp
+            drop_last_candle: Drop the still-forming candle (default: True)
+
+        Returns:
+            PoolOHLCV with all fetched data
+        """
+        all_data: list[OHLCVDataPoint] = []
+        before_timestamp: int | None = None
+
+        while len(all_data) < max_candles:
+            try:
+                response = await self.get_pool_ohlcv_minute(
+                    pool_address=pool_address,
+                    network=network,
+                    aggregate=15,
+                    limit=1000,
+                    before_timestamp=before_timestamp,
+                )
+            except Exception as e:
+                logger.warning(f"15m OHLCV fetch error for {pool_address}: {e}")
+                break
+
+            datapoints = response.to_datapoints()
+            if not datapoints:
+                break
+
+            all_data.extend(datapoints)
+
+            earliest = min(d.timestamp for d in datapoints)
+            before_timestamp = earliest
+
+            if min_timestamp and earliest <= min_timestamp:
+                break
+
+            if len(datapoints) < 1000:
+                break
+
+        seen_timestamps: set[int] = set()
+        unique_data: list[OHLCVDataPoint] = []
+        for dp in all_data:
+            if dp.timestamp not in seen_timestamps:
+                seen_timestamps.add(dp.timestamp)
+                unique_data.append(dp)
+
+        unique_data.sort(key=lambda x: x.timestamp)
+
+        if drop_last_candle and unique_data:
+            unique_data = unique_data[:-1]
+
+        return PoolOHLCV(
+            pool_address=pool_address,
+            timeframe="15m",
+            data=unique_data,
+        )
+
+    async def fetch_full_daily_history(
+        self,
+        pool_address: str,
+        network: str = "solana",
+        max_candles: int = 1000,
+        min_timestamp: int | None = None,
+        drop_last_candle: bool = True,
+    ) -> PoolOHLCV:
+        """
+        Fetch complete daily OHLCV history by paginating backwards.
+
+        Args:
+            pool_address: The pool address
+            network: Network name (default: solana)
+            max_candles: Maximum candles to fetch
+            min_timestamp: Stop fetching when reaching this timestamp
+            drop_last_candle: Drop the still-forming candle (default: True)
+
+        Returns:
+            PoolOHLCV with all fetched data
+        """
+        all_data: list[OHLCVDataPoint] = []
+        before_timestamp: int | None = None
+
+        while len(all_data) < max_candles:
+            try:
+                response = await self.get_pool_ohlcv_day(
+                    pool_address=pool_address,
+                    network=network,
+                    limit=183,
+                    before_timestamp=before_timestamp,
+                )
+            except Exception as e:
+                logger.warning(f"Daily OHLCV fetch error for {pool_address}: {e}")
+                break
+
+            datapoints = response.to_datapoints()
+            if not datapoints:
+                break
+
+            all_data.extend(datapoints)
+
+            earliest = min(d.timestamp for d in datapoints)
+            before_timestamp = earliest
+
+            if min_timestamp and earliest <= min_timestamp:
+                break
+
+            if len(datapoints) < 183:
+                break
+
+        seen_timestamps: set[int] = set()
+        unique_data: list[OHLCVDataPoint] = []
+        for dp in all_data:
+            if dp.timestamp not in seen_timestamps:
+                seen_timestamps.add(dp.timestamp)
+                unique_data.append(dp)
+
+        unique_data.sort(key=lambda x: x.timestamp)
+
+        if drop_last_candle and unique_data:
+            unique_data = unique_data[:-1]
+
+        return PoolOHLCV(
+            pool_address=pool_address,
+            timeframe="1d",
             data=unique_data,
         )
 
@@ -292,62 +518,46 @@ class CoingeckoClient:
         self,
         pool_address: str,
         network: str = "solana",
+        drop_last_candle: bool = True,
     ) -> dict[str, PoolOHLCV]:
         """
         Fetch all required timeframes for Dip Desk strategies.
-        
+
         Returns dict with keys: "15m", "1h", "4h", "1d"
-        
-        Note: 15m data has limited history (~1-2 weeks on Coingecko).
-        This affects the effective backtest window.
+
+        All timeframes support pagination for full history.
+        The last (still-forming) candle is dropped by default.
         """
         results: dict[str, PoolOHLCV] = {}
-        
-        try:
-            response_15m = await self.get_pool_ohlcv_minute(
-                pool_address=pool_address,
-                network=network,
-                aggregate=15,
-                limit=1000,
-            )
-            results["15m"] = PoolOHLCV(
-                pool_address=pool_address,
-                timeframe="15m",
-                data=response_15m.to_datapoints(),
-            )
-        except Exception:
-            results["15m"] = PoolOHLCV(pool_address=pool_address, timeframe="15m", data=[])
-        
-        response_1h = await self.fetch_full_ohlcv_history(
+
+        results["15m"] = await self.fetch_full_15m_history(
+            pool_address=pool_address,
+            network=network,
+            drop_last_candle=drop_last_candle,
+        )
+
+        results["1h"] = await self.fetch_full_ohlcv_history(
             pool_address=pool_address,
             network=network,
             timeframe="hour",
             aggregate=1,
-            max_candles=500,
+            max_candles=5000,
+            drop_last_candle=drop_last_candle,
         )
-        results["1h"] = response_1h
-        
-        response_4h = await self.fetch_full_ohlcv_history(
+
+        results["4h"] = await self.fetch_full_ohlcv_history(
             pool_address=pool_address,
             network=network,
             timeframe="hour",
             aggregate=4,
-            max_candles=500,
+            max_candles=2000,
+            drop_last_candle=drop_last_candle,
         )
-        results["4h"] = response_4h
-        
-        try:
-            response_1d = await self.get_pool_ohlcv_day(
-                pool_address=pool_address,
-                network=network,
-                limit=365,
-            )
-            results["1d"] = PoolOHLCV(
-                pool_address=pool_address,
-                timeframe="1d",
-                data=response_1d.to_datapoints(),
-            )
-        except Exception:
-            results["1d"] = PoolOHLCV(pool_address=pool_address, timeframe="1d", data=[])
-        
+
+        results["1d"] = await self.fetch_full_daily_history(
+            pool_address=pool_address,
+            network=network,
+            drop_last_candle=drop_last_candle,
+        )
+
         return results

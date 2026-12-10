@@ -1,7 +1,6 @@
 """Configuration management using pydantic-settings."""
 
 from functools import lru_cache
-from typing import Optional
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -38,11 +37,11 @@ class Settings(BaseSettings):
     )
 
     # Telegram notifications (optional)
-    telegram_bot_token: Optional[str] = Field(
+    telegram_bot_token: str | None = Field(
         default=None,
         description="Telegram bot token for notifications",
     )
-    telegram_chat_id: Optional[str] = Field(
+    telegram_chat_id: str | None = Field(
         default=None,
         description="Telegram chat ID for notifications",
     )

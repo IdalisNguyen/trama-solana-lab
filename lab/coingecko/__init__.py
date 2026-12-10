@@ -2,10 +2,10 @@
 
 from lab.coingecko.client import CoingeckoClient
 from lab.coingecko.schemas import (
-    PoolData,
-    PoolOHLCV,
     MegafilterResponse,
     OHLCVResponse,
+    PoolData,
+    PoolOHLCV,
 )
 
 __all__ = [

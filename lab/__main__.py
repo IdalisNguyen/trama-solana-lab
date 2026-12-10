@@ -3,7 +3,7 @@
 import typer
 from rich.console import Console
 
-from lab.commands import universe, fetch, backtest, signals, quote
+from lab.commands import backtest, fetch, quote, signals, universe
 from lab.db import init_db
 
 console = Console()
