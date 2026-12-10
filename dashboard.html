@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trading Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
+    <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        :root { color-scheme: dark; }
+        #chart { height: 520px; }
+        .tf-btn.active { background: #2563eb; color: white; }
+        #pair-list::-webkit-scrollbar { width: 8px; }
+        #pair-list::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 999px; }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen">
+    <header class="bg-gray-800 border-b border-gray-700 px-4 py-3">
+        <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-blue-600 rounded-lg flex items-center justify-center">
+                    <i class="fas fa-chart-line"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold">Trading Dashboard</h1>
+                    <p class="text-gray-400 text-sm">Binance Spot · giờ Việt Nam (UTC+7)</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-4">
+                <div class="relative">
+                    <input id="search" type="text" placeholder="Tìm cặp..." class="bg-gray-700 text-white px-4 py-2 rounded-lg w-56 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <i class="fas fa-search absolute right-3 top-3 text-gray-400"></i>
+                </div>
+                <div class="flex items-center gap-2 text-sm">
+                    <span id="live-label" class="text-gray-400">Đang nối</span>
+                    <span id="live-dot" class="w-3 h-3 rounded-full bg-amber-400"></span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-[1600px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-4 gap-4">
+        <aside class="lg:col-span-1 bg-gray-800 rounded-xl p-4">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-lg font-semibold">Cặp giao dịch</h2>
+                <span id="pair-count" class="bg-blue-900 text-blue-300 px-3 py-1 rounded-full text-sm">0</span>
+            </div>
+            <div id="pair-list" class="space-y-2 max-h-[calc(100vh-9rem)] overflow-y-auto pr-1"></div>
+        </aside>
+
+        <section class="lg:col-span-3 space-y-4">
+            <div class="bg-gray-800 rounded-xl p-4">
+                <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
+                    <div>
+                        <h2 id="pair-title" class="text-2xl font-bold">BTC/USDT</h2>
+                        <p id="pair-name" class="text-gray-400 text-sm">Bitcoin</p>
+                        <div class="flex flex-wrap items-end gap-4 mt-2">
+                            <div>
+                                <span id="last-price" class="text-3xl font-semibold text-green-400">—</span>
+                                <span id="change" class="ml-2 text-sm text-gray-400">—</span>
+                            </div>
+                            <div class="text-sm text-gray-400">
+                                <span>Cao 24h </span><span id="high" class="text-gray-200">—</span>
+                                <span class="mx-2">|</span>
+                                <span>Thấp 24h </span><span id="low" class="text-gray-200">—</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="flex flex-col items-end gap-3">
+                        <div class="flex gap-2 text-sm">
+                            <div class="bg-gray-900 rounded-lg px-3 py-2">
+                                <div class="text-gray-400">Mua</div>
+                                <div id="bid" class="text-green-400 font-semibold">—</div>
+                            </div>
+                            <div class="bg-gray-900 rounded-lg px-3 py-2">
+                                <div class="text-gray-400">Bán</div>
+                                <div id="ask" class="text-red-400 font-semibold">—</div>
+                            </div>
+                            <div class="bg-gray-900 rounded-lg px-3 py-2">
+                                <div class="text-gray-400">Chênh</div>
+                                <div id="spread" class="font-semibold">—</div>
+                            </div>
+                        </div>
+                        <div id="timeframes" class="flex flex-wrap gap-2"></div>
+                    </div>
+                </div>
+
+                <div id="signal-box" class="mb-3 rounded-lg bg-gray-900 px-3 py-3 text-sm text-gray-300">
+                    Đang tính Dip Desk...
+                </div>
+
+                <div class="flex flex-wrap gap-4 text-xs text-gray-300 mb-3">
+                    <span class="flex items-center gap-2"><i class="w-3 h-0.5 bg-amber-400 inline-block"></i> EMA 20 <b id="ema20" class="text-amber-300">—</b></span>
+                    <span class="flex items-center gap-2"><i class="w-3 h-0.5 bg-blue-400 inline-block"></i> EMA 50 <b id="ema50" class="text-blue-300">—</b></span>
+                    <span class="flex items-center gap-2"><i class="w-3 h-0.5 bg-purple-400 inline-block"></i> VWAP phiên <b id="vwap" class="text-purple-300">—</b></span>
+                    <span class="text-gray-500" id="hover-ohlc"></span>
+                </div>
+
+                <div id="chart-wrap" class="relative rounded-xl overflow-hidden border border-gray-700">
+                    <div id="chart"></div>
+                    <div id="chart-status" class="absolute inset-0 hidden items-center justify-center bg-gray-900/80 text-gray-300"></div>
+                </div>
+            </div>
+
+            <div class="bg-gray-800 rounded-xl p-4">
+                <h2 class="text-lg font-semibold mb-3">Nến gần nhất</h2>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="text-gray-400 text-left border-b border-gray-700">
+                                <th class="pb-2 pr-3">Thời gian</th>
+                                <th class="pb-2 pr-3 text-right">Mở</th>
+                                <th class="pb-2 pr-3 text-right">Cao</th>
+                                <th class="pb-2 pr-3 text-right">Thấp</th>
+                                <th class="pb-2 pr-3 text-right">Đóng</th>
+                                <th class="pb-2 text-right">Khối lượng</th>
+                            </tr>
+                        </thead>
+                        <tbody id="candle-rows"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const PAIRS = [
+            { symbol: "BTCUSDT", name: "Bitcoin" },
+            { symbol: "ETHUSDT", name: "Ethereum" },
+            { symbol: "SOLUSDT", name: "Solana" }
+        ];
+        const TIMEFRAMES = [
+            { id: "5m", label: "5m" },
+            { id: "15m", label: "15m" },
+            { id: "1h", label: "1h" },
+            { id: "4h", label: "4h" },
+            { id: "1d", label: "1D" }
+        ];
+        const TZ = "Asia/Ho_Chi_Minh";
+
+        const quotes = new Map();
+        const state = {
+            symbol: "BTCUSDT",
+            interval: "15m",
+            bars: [],
+            loadGen: 0,
+            streamGen: 0,
+            socket: null,
+            listSocket: null,
+            signal: null
+        };
+
+        const els = {
+            list: document.getElementById("pair-list"),
+            count: document.getElementById("pair-count"),
+            search: document.getElementById("search"),
+            title: document.getElementById("pair-title"),
+            name: document.getElementById("pair-name"),
+            last: document.getElementById("last-price"),
+            change: document.getElementById("change"),
+            high: document.getElementById("high"),
+            low: document.getElementById("low"),
+            bid: document.getElementById("bid"),
+            ask: document.getElementById("ask"),
+            spread: document.getElementById("spread"),
+            ema20: document.getElementById("ema20"),
+            ema50: document.getElementById("ema50"),
+            vwap: document.getElementById("vwap"),
+            signal: document.getElementById("signal-box"),
+            hover: document.getElementById("hover-ohlc"),
+            rows: document.getElementById("candle-rows"),
+            status: document.getElementById("chart-status"),
+            liveLabel: document.getElementById("live-label"),
+            liveDot: document.getElementById("live-dot"),
+            timeframes: document.getElementById("timeframes")
+        };
+
+        function formatPrice(value) {
+            const n = Number(value);
+            if (!Number.isFinite(n)) return "—";
+            const digits = n >= 1000 ? 2 : n >= 1 ? 4 : 6;
+            return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: digits });
+        }
+
+        function formatVol(value) {
+            const n = Number(value);
+            if (!Number.isFinite(n)) return "—";
+            if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
+            if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+            if (n >= 1e3) return (n / 1e3).toFixed(2) + "K";
+            return n.toFixed(2);
+        }
+
+        function formatTick(time, tickMarkType) {
+            const date = new Date(Number(time) * 1000);
+            const opt = tickMarkType <= 0
+                ? { year: "numeric" }
+                : tickMarkType === 1
+                    ? { month: "2-digit", year: "numeric" }
+                    : tickMarkType === 2
+                        ? { day: "2-digit", month: "2-digit" }
+                        : { hour: "2-digit", minute: "2-digit", hour12: false };
+            return new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, ...opt }).format(date);
+        }
+
+        function formatStamp(time) {
+            return new Intl.DateTimeFormat("vi-VN", {
+                timeZone: TZ,
+                day: "2-digit",
+                month: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false
+            }).format(new Date(Number(time) * 1000));
+        }
+
+        function ema(values, period) {
+            const out = new Array(values.length).fill(null);
+            if (values.length < period) return out;
+            const k = 2 / (period + 1);
+            let sum = 0;
+            for (let i = 0; i < period; i++) sum += values[i];
+            let prev = sum / period;
+            out[period - 1] = prev;
+            for (let i = period; i < values.length; i++) {
+                prev = values[i] * k + prev * (1 - k);
+                out[i] = prev;
+            }
+            return out;
+        }
+
+        function sessionVwap(bars) {
+            const out = new Array(bars.length).fill(null);
+            let cumPv = 0;
+            let cumV = 0;
+            let session = null;
+            for (let i = 0; i < bars.length; i++) {
+                const key = Math.floor((bars[i].time + 7 * 3600) / 86400);
+                if (key !== session) {
+                    session = key;
+                    cumPv = 0;
+                    cumV = 0;
+                }
+                const typical = (bars[i].high + bars[i].low + bars[i].close) / 3;
+                cumPv += typical * bars[i].volume;
+                cumV += bars[i].volume;
+                out[i] = cumV > 0 ? cumPv / cumV : null;
+            }
+            return out;
+        }
+
+        function lineData(bars, values) {
+            const data = [];
+            for (let i = 0; i < bars.length; i++) {
+                if (values[i] != null) data.push({ time: bars[i].time, value: values[i] });
+            }
+            return data;
+        }
+
+        function setLive(mode) {
+            const styles = {
+                live: ["bg-green-500 animate-pulse", "Realtime"],
+                poll: ["bg-amber-400", "REST"],
+                down: ["bg-red-500", "Mất kết nối"]
+            };
+            const [dot, label] = styles[mode];
+            els.liveDot.className = "w-3 h-3 rounded-full " + dot;
+            els.liveLabel.textContent = label;
+        }
+
+        function showStatus(message) {
+            if (!message) {
+                els.status.classList.add("hidden");
+                els.status.classList.remove("flex");
+                els.status.textContent = "";
+                return;
+            }
+            els.status.textContent = message;
+            els.status.classList.remove("hidden");
+            els.status.classList.add("flex");
+        }
+
+        const chartHost = document.getElementById("chart");
+        if (!window.LightweightCharts) {
+            showStatus("Không tải được Lightweight Charts. Kiểm tra mạng rồi tải lại trang.");
+        }
+        const chart = LightweightCharts.createChart(chartHost, {
+            width: chartHost.clientWidth,
+            height: 520,
+            layout: { background: { color: "#111827" }, textColor: "#d1d5db" },
+            grid: { vertLines: { color: "#1f2937" }, horzLines: { color: "#1f2937" } },
+            rightPriceScale: { borderColor: "#374151" },
+            timeScale: {
+                borderColor: "#374151",
+                timeVisible: true,
+                secondsVisible: false,
+                rightOffset: 8,
+                tickMarkFormatter: (time, tickMarkType) => formatTick(time, tickMarkType)
+            },
+            localization: { locale: "vi-VN", timeFormatter: (time) => formatStamp(time) },
+            crosshair: { mode: LightweightCharts.CrosshairMode.Normal }
+        });
+        const candleSeries = chart.addCandlestickSeries({
+            upColor: "#10b981",
+            downColor: "#ef4444",
+            borderUpColor: "#10b981",
+            borderDownColor: "#ef4444",
+            wickUpColor: "#10b981",
+            wickDownColor: "#ef4444"
+        });
+        const volumeSeries = chart.addHistogramSeries({
+            priceFormat: { type: "volume" },
+            priceScaleId: "",
+            lastValueVisible: false,
+            priceLineVisible: false
+        });
+        volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
+        candleSeries.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.28 } });
+        const ema20Series = chart.addLineSeries({ color: "#f59e0b", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+        const ema50Series = chart.addLineSeries({ color: "#60a5fa", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+        const vwapSeries = chart.addLineSeries({ color: "#c084fc", lineWidth: 2, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
+        let signalLines = [];
+
+        new ResizeObserver(() => {
+            chart.applyOptions({ width: chartHost.clientWidth, height: 520 });
+        }).observe(chartHost);
+
+        function paint(fit) {
+            const bars = state.bars;
+            candleSeries.setData(bars.map((bar) => ({
+                time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close
+            })));
+            volumeSeries.setData(bars.map((bar) => ({
+                time: bar.time,
+                value: bar.volume,
+                color: bar.close >= bar.open ? "rgba(16,185,129,0.45)" : "rgba(239,68,68,0.45)"
+            })));
+            const closes = bars.map((bar) => bar.close);
+            const ema20 = ema(closes, 20);
+            const ema50 = ema(closes, 50);
+            const vwap = sessionVwap(bars);
+            ema20Series.setData(lineData(bars, ema20));
+            ema50Series.setData(lineData(bars, ema50));
+            vwapSeries.setData(lineData(bars, vwap));
+            if (fit) chart.timeScale().fitContent();
+            const last = bars[bars.length - 1];
+            if (last) {
+                els.last.textContent = formatPrice(last.close);
+                els.last.className = "text-3xl font-semibold " + (last.close >= last.open ? "text-green-400" : "text-red-400");
+                els.ema20.textContent = formatPrice(ema20[ema20.length - 1]);
+                els.ema50.textContent = formatPrice(ema50[ema50.length - 1]);
+                els.vwap.textContent = formatPrice(vwap[vwap.length - 1]);
+            }
+            renderRows();
+            drawSignal();
+        }
+
+        function clearSignalLines() {
+            for (const line of signalLines) candleSeries.removePriceLine(line);
+            signalLines = [];
+            candleSeries.setMarkers([]);
+        }
+
+        function snapBarTime(barTime) {
+            let chosen = null;
+            for (const bar of state.bars) {
+                if (bar.time <= barTime) chosen = bar.time;
+                else break;
+            }
+            return chosen;
+        }
+
+        function drawSignal() {
+            clearSignalLines();
+            const signal = state.signal;
+            if (!signal || !signal.active) return;
+            const levels = [
+                { price: signal.entry, color: "#e5e7eb", title: "Entry", style: 0 },
+                { price: signal.stopLoss, color: "#ef4444", title: "SL", style: 2 },
+                { price: signal.tp1, color: "#6ee7b7", title: "TP1", style: 2 },
+                { price: signal.tp2, color: "#10b981", title: "TP2", style: 0 },
+                { price: signal.tp3, color: "#047857", title: "TP3", style: 2 }
+            ];
+            for (const level of levels) {
+                if (!Number.isFinite(level.price)) continue;
+                signalLines.push(candleSeries.createPriceLine({
+                    price: level.price,
+                    color: level.color,
+                    lineWidth: 1,
+                    lineStyle: level.style,
+                    axisLabelVisible: true,
+                    title: level.title
+                }));
+            }
+            const markerTime = snapBarTime(signal.barTime);
+            if (markerTime != null) {
+                const long = signal.side === "long";
+                candleSeries.setMarkers([{
+                    time: markerTime,
+                    position: long ? "belowBar" : "aboveBar",
+                    color: long ? "#10b981" : "#ef4444",
+                    shape: long ? "arrowUp" : "arrowDown",
+                    text: "ENTRY"
+                }]);
+            }
+        }
+
+        function renderSignal(signal) {
+            els.signal.replaceChildren();
+            if (!signal) {
+                els.signal.textContent = "Đang tính Dip Desk...";
+                return;
+            }
+            const title = document.createElement("div");
+            title.className = "font-semibold mb-2";
+            if (!signal.active) {
+                title.textContent = "Dip Desk · không có lệnh đang mở";
+                els.signal.appendChild(title);
+                const detail = document.createElement("div");
+                detail.className = "text-gray-400";
+                detail.textContent = signal.lastExitTime
+                    ? `Lệnh gần nhất đã thoát (${signal.lastExitReason || "exit"}) lúc ${formatStamp(Date.parse(signal.lastExitTime) / 1000)}`
+                    : "Chưa có tín hiệu trong cửa sổ nến vừa tính.";
+                els.signal.appendChild(detail);
+                return;
+            }
+            const long = signal.side === "long";
+            title.textContent = long ? "Dip Desk Long · đang mở" : "Dip Desk Short · đang mở (paper)";
+            els.signal.appendChild(title);
+            const grid = document.createElement("div");
+            grid.className = "grid grid-cols-2 sm:grid-cols-5 gap-2";
+            const chips = [
+                ["Entry", signal.entry, "text-gray-100"],
+                ["SL", signal.stopLoss, "text-red-400"],
+                ["TP1 · 1R", signal.tp1, "text-emerald-200"],
+                ["TP2 · 2R", signal.tp2, "text-emerald-400"],
+                ["TP3 · 3R", signal.tp3, "text-emerald-600"]
+            ];
+            for (const [label, value, color] of chips) {
+                const chip = document.createElement("div");
+                chip.className = "bg-gray-800 rounded-lg px-2 py-1";
+                const name = document.createElement("div");
+                name.className = "text-xs text-gray-400";
+                name.textContent = label;
+                const price = document.createElement("div");
+                price.className = "font-semibold " + color;
+                price.textContent = formatPrice(value);
+                chip.append(name, price);
+                grid.appendChild(chip);
+            }
+            els.signal.appendChild(grid);
+            const note = document.createElement("div");
+            note.className = "text-xs text-gray-500 mt-2";
+            note.textContent = long
+                ? `Vào lúc ${formatStamp(Date.parse(signal.entryTime) / 1000)}. TP2 là mức chiến lược chốt. TP1 và TP3 là 1R và 3R cùng khoảng cách stop.`
+                : `Vào lúc ${formatStamp(Date.parse(signal.entryTime) / 1000)}. Short chỉ là giấy. TP1, TP2, TP3 là 1R, 2R, 3R tính từ stop.`;
+            els.signal.appendChild(note);
+        }
+
+        async function loadSignal() {
+            const symbol = state.symbol;
+            if (!state.signal || state.signal.symbol !== symbol) renderSignal(null);
+            try {
+                const signal = await fetchJson("/api/signal?symbol=" + symbol);
+                if (symbol !== state.symbol) return;
+                state.signal = signal;
+                renderSignal(signal);
+                drawSignal();
+            } catch (error) {
+                if (symbol !== state.symbol) return;
+                state.signal = null;
+                els.signal.textContent = error.message || "Không tính được tín hiệu";
+            }
+        }
+
+        function renderRows() {
+            const recent = state.bars.slice(-12).reverse();
+            els.rows.replaceChildren();
+            for (const bar of recent) {
+                const tr = document.createElement("tr");
+                tr.className = "border-b border-gray-700/70";
+                const up = bar.close >= bar.open;
+                const cells = [
+                    formatStamp(bar.time),
+                    formatPrice(bar.open),
+                    formatPrice(bar.high),
+                    formatPrice(bar.low),
+                    formatPrice(bar.close),
+                    formatVol(bar.volume)
+                ];
+                cells.forEach((text, index) => {
+                    const td = document.createElement("td");
+                    td.textContent = text;
+                    td.className = "py-2 pr-3 " + (index === 0 ? "text-gray-300" : "text-right");
+                    if (index === 4) td.classList.add(up ? "text-green-400" : "text-red-400");
+                    tr.appendChild(td);
+                });
+                els.rows.appendChild(tr);
+            }
+        }
+
+        function renderHeaderQuote() {
+            const quote = quotes.get(state.symbol);
+            const meta = PAIRS.find((pair) => pair.symbol === state.symbol);
+            els.title.textContent = state.symbol.replace("USDT", "/USDT");
+            els.name.textContent = meta ? meta.name : "";
+            if (!quote) return;
+            els.change.textContent = (quote.changePct >= 0 ? "+" : "") + quote.changePct.toFixed(2) + "%";
+            els.change.className = "ml-2 text-sm " + (quote.changePct >= 0 ? "text-green-400" : "text-red-400");
+            els.high.textContent = formatPrice(quote.high);
+            els.low.textContent = formatPrice(quote.low);
+        }
+
+        function renderList() {
+            const query = els.search.value.trim().toUpperCase();
+            const visible = PAIRS.filter((pair) => {
+                const label = pair.symbol.replace("USDT", "/USDT");
+                return label.includes(query) || pair.name.toUpperCase().includes(query) || pair.symbol.includes(query);
+            });
+            els.count.textContent = String(visible.length);
+            els.list.replaceChildren();
+            for (const pair of visible) {
+                const quote = quotes.get(pair.symbol);
+                const button = document.createElement("button");
+                button.type = "button";
+                button.dataset.symbol = pair.symbol;
+                const selected = pair.symbol === state.symbol;
+                const up = quote ? quote.changePct >= 0 : true;
+                button.className = "w-full flex items-center justify-between p-3 rounded-lg text-left transition-colors border-l-4 "
+                    + (selected ? "bg-gray-700 border-blue-500" : "bg-gray-900/40 border-gray-600 hover:bg-gray-700");
+                const left = document.createElement("div");
+                const title = document.createElement("div");
+                title.className = "font-semibold";
+                title.textContent = pair.symbol.replace("USDT", "/USDT");
+                const sub = document.createElement("div");
+                sub.className = "text-xs text-gray-400";
+                sub.textContent = pair.name;
+                left.append(title, sub);
+                const right = document.createElement("div");
+                right.className = "text-right";
+                const price = document.createElement("div");
+                price.dataset.price = pair.symbol;
+                price.className = "font-medium";
+                price.textContent = quote ? formatPrice(quote.last) : "—";
+                const change = document.createElement("div");
+                change.dataset.change = pair.symbol;
+                change.className = "text-xs " + (up ? "text-green-400" : "text-red-400");
+                change.textContent = quote ? (quote.changePct >= 0 ? "+" : "") + quote.changePct.toFixed(2) + "%" : "";
+                right.append(price, change);
+                button.append(left, right);
+                button.addEventListener("click", () => chooseSymbol(pair.symbol));
+                els.list.appendChild(button);
+            }
+        }
+
+        function patchListPrices() {
+            for (const pair of PAIRS) {
+                const quote = quotes.get(pair.symbol);
+                if (!quote) continue;
+                const price = els.list.querySelector(`[data-price="${pair.symbol}"]`);
+                const change = els.list.querySelector(`[data-change="${pair.symbol}"]`);
+                if (price) price.textContent = formatPrice(quote.last);
+                if (change) {
+                    change.textContent = (quote.changePct >= 0 ? "+" : "") + quote.changePct.toFixed(2) + "%";
+                    change.className = "text-xs " + (quote.changePct >= 0 ? "text-green-400" : "text-red-400");
+                }
+            }
+        }
+
+        async function fetchJson(url) {
+            const response = await fetch(url);
+            const body = await response.json();
+            if (!response.ok) throw new Error(body.error || "request failed");
+            return body;
+        }
+
+        async function loadQuotes() {
+            const symbols = PAIRS.map((pair) => pair.symbol).join(",");
+            const rows = await fetchJson("/api/tickers?symbols=" + symbols);
+            for (const row of rows) quotes.set(row.symbol, row);
+            renderList();
+            renderHeaderQuote();
+        }
+
+        async function reloadChart() {
+            const gen = ++state.loadGen;
+            state.signal = null;
+            renderSignal(null);
+            showStatus("Đang tải nến...");
+            try {
+                const bars = await fetchJson(`/api/klines?symbol=${state.symbol}&interval=${state.interval}&limit=500`);
+                if (gen !== state.loadGen) return;
+                state.bars = bars;
+                paint(true);
+                showStatus("");
+                connectSymbolStream();
+                refreshBook();
+                loadSignal();
+            } catch (error) {
+                if (gen !== state.loadGen) return;
+                showStatus(error.message || "Không tải được nến");
+                setLive("down");
+            }
+        }
+
+        function upsertBar(bar) {
+            const bars = state.bars;
+            const last = bars[bars.length - 1];
+            if (!last || bar.time > last.time) bars.push(bar);
+            else if (bar.time === last.time) bars[bars.length - 1] = bar;
+            else return;
+            paint(false);
+        }
+
+        function connectSymbolStream() {
+            const gen = ++state.streamGen;
+            if (state.socket) {
+                state.socket.onclose = null;
+                state.socket.close();
+            }
+            const stream = state.symbol.toLowerCase();
+            const socket = new WebSocket(
+                `wss://stream.binance.com:9443/stream?streams=${stream}@kline_${state.interval}/${stream}@bookTicker`
+            );
+            state.socket = socket;
+            socket.onopen = () => {
+                if (gen === state.streamGen) setLive("live");
+            };
+            socket.onmessage = (event) => {
+                if (gen !== state.streamGen) return;
+                const message = JSON.parse(event.data);
+                const data = message.data || message;
+                if (data.e === "kline" && data.k && data.k.i === state.interval && data.s === state.symbol) {
+                    const k = data.k;
+                    upsertBar({
+                        time: Math.floor(k.t / 1000),
+                        open: Number(k.o),
+                        high: Number(k.h),
+                        low: Number(k.l),
+                        close: Number(k.c),
+                        volume: Number(k.v)
+                    });
+                } else if (data.s === state.symbol && data.b && data.a) {
+                    showBook(Number(data.b), Number(data.a));
+                }
+            };
+            socket.onerror = () => {
+                if (gen === state.streamGen) setLive("poll");
+            };
+            socket.onclose = () => {
+                if (gen !== state.streamGen) return;
+                setLive("poll");
+                setTimeout(() => {
+                    if (gen === state.streamGen) connectSymbolStream();
+                }, 2000);
+            };
+        }
+
+        function connectListStream() {
+            const streams = PAIRS.map((pair) => pair.symbol.toLowerCase() + "@miniTicker").join("/");
+            const socket = new WebSocket("wss://stream.binance.com:9443/stream?streams=" + streams);
+            state.listSocket = socket;
+            socket.onmessage = (event) => {
+                const message = JSON.parse(event.data);
+                const data = message.data;
+                if (!data || !data.s) return;
+                const open = Number(data.o);
+                const last = Number(data.c);
+                quotes.set(data.s, {
+                    symbol: data.s,
+                    last,
+                    open,
+                    high: Number(data.h),
+                    low: Number(data.l),
+                    volume: Number(data.v),
+                    changePct: open ? ((last - open) / open) * 100 : 0
+                });
+                patchListPrices();
+                if (data.s === state.symbol) renderHeaderQuote();
+            };
+            socket.onclose = () => setTimeout(connectListStream, 2000);
+        }
+
+        function showBook(bid, ask) {
+            els.bid.textContent = formatPrice(bid);
+            els.ask.textContent = formatPrice(ask);
+            els.spread.textContent = formatPrice(ask - bid);
+        }
+
+        async function refreshBook() {
+            try {
+                const book = await fetchJson("/api/book?symbol=" + state.symbol);
+                if (book.symbol === state.symbol) showBook(book.bid, book.ask);
+            } catch (_error) {
+                /* the websocket updates the same fields */
+            }
+        }
+
+        function chooseSymbol(symbol) {
+            if (symbol === state.symbol) return;
+            state.symbol = symbol;
+            renderList();
+            renderHeaderQuote();
+            reloadChart();
+        }
+
+        function chooseInterval(interval) {
+            if (interval === state.interval) return;
+            state.interval = interval;
+            for (const button of els.timeframes.querySelectorAll("button")) {
+                button.classList.toggle("active", button.dataset.interval === interval);
+            }
+            reloadChart();
+        }
+
+        for (const frame of TIMEFRAMES) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.dataset.interval = frame.id;
+            button.textContent = frame.label;
+            button.className = "tf-btn bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded-lg text-sm "
+                + (frame.id === state.interval ? "active" : "");
+            button.addEventListener("click", () => chooseInterval(frame.id));
+            els.timeframes.appendChild(button);
+        }
+
+        els.search.addEventListener("input", renderList);
+
+        chart.subscribeCrosshairMove((param) => {
+            if (!param.time || !param.seriesData) {
+                els.hover.textContent = "";
+                return;
+            }
+            const bar = param.seriesData.get(candleSeries);
+            if (!bar) return;
+            els.hover.textContent = `${formatStamp(param.time)}  O ${formatPrice(bar.open)}  H ${formatPrice(bar.high)}  L ${formatPrice(bar.low)}  C ${formatPrice(bar.close)}`;
+        });
+
+        setInterval(() => {
+            if (state.socket && state.socket.readyState === WebSocket.OPEN) return;
+            const symbol = state.symbol;
+            const interval = state.interval;
+            fetchJson(`/api/klines?symbol=${symbol}&interval=${interval}&limit=2`)
+                .then((bars) => {
+                    if (symbol !== state.symbol || interval !== state.interval) return;
+                    for (const bar of bars) upsertBar(bar);
+                })
+                .catch(() => setLive("down"));
+        }, 2000);
+
+        setInterval(loadSignal, 60000);
+
+        loadQuotes()
+            .then(() => {
+                connectListStream();
+                return reloadChart();
+            })
+            .catch((error) => showStatus(error.message || "Không tải được giá"));
+    </script>
+</body>
+</html>

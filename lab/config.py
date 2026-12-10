@@ -32,7 +32,7 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str = Field(
-        default="postgresql://lab:lab@localhost:5432/trama_lab",
+        default="postgresql://lab:lab@localhost:5437/trama_lab",
         description="PostgreSQL connection string",
     )
 
