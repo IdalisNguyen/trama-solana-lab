@@ -1,48 +1,65 @@
 #!/usr/bin/env python3
-"""Serve the trading dashboard and proxy public Binance spot market data.
+"""Serve the trading dashboard from Coingecko on-chain Solana pool data.
 
-Bind address is localhost only. No API key. The handler serves dashboard.html
-and three read-only endpoints; it does not expose the rest of the repository.
+Bind address is localhost only. The handler serves dashboard.html and the
+read-only market endpoints. It does not expose the rest of the repository.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-BINANCE = "https://api.binance.com"
-INTERVALS = {"1m", "5m", "15m", "1h", "4h", "1d"}
-SYMBOL_OK = __import__("re").compile(r"^[A-Z0-9]{5,20}$")
+from lab.coingecko.client import CoingeckoClient
+
+INTERVALS = {"5m", "15m", "1h", "4h", "1d"}
 HOST = "127.0.0.1"
 PORT = 8765
+POOLS = {
+    "BTC": {
+        "symbol": "BTC",
+        "address": "HxA6SKW5qA4o12fjVgTpXdq2YnZ5Zv1s7SB4FFomsyLM",
+        "label": "cbBTC/USDC",
+        "name": "Coinbase BTC",
+    },
+    "ETH": {
+        "symbol": "ETH",
+        "address": "HktfL7iwGKT5QHjywQkcDnZXScoh811k7akrMZJkCcEF",
+        "label": "WETH/SOL",
+        "name": "Wrapped ETH · giá USD",
+    },
+    "SOL": {
+        "symbol": "SOL",
+        "address": "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE",
+        "label": "SOL/USDC",
+        "name": "Solana · pool thanh khoản lớn nhất",
+    },
+}
 _signal_cache: dict[str, tuple[float, dict]] = {}
 _signal_lock = threading.Lock()
 
 
-def _binance(path: str) -> object:
-    request = urllib.request.Request(
-        BINANCE + path,
-        headers={"User-Agent": "trama-solana-lab-dashboard"},
-    )
-    with urllib.request.urlopen(request, timeout=20) as response:
-        return json.load(response)
+def _pool(symbol: str) -> dict:
+    key = symbol.strip().upper()
+    pool = POOLS.get(key)
+    if pool is None:
+        raise ValueError("unknown pool")
+    return pool
 
 
 def _parse_symbols(raw: str | None) -> list[str]:
     if not raw:
-        raise ValueError("missing symbol")
+        return list(POOLS)
     symbols = [part.strip().upper() for part in raw.split(",") if part.strip()]
-    if not symbols or len(symbols) > 40:
+    if not symbols or len(symbols) > 10:
         raise ValueError("invalid symbol list")
     for symbol in symbols:
-        if SYMBOL_OK.fullmatch(symbol) is None:
-            raise ValueError(f"invalid symbol: {symbol}")
+        _pool(symbol)
     return symbols
 
 
@@ -63,19 +80,13 @@ class Handler(BaseHTTPRequestHandler):
             if parsed.path == "/api/tickers":
                 self._tickers(query)
                 return
-            if parsed.path == "/api/book":
-                self._book(query)
-                return
             if parsed.path == "/api/signal":
                 self._signal(query)
                 return
             self._json(404, {"error": "not found"})
         except ValueError as exc:
             self._json(400, {"error": str(exc)})
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:300]
-            self._json(502, {"error": detail or exc.reason})
-        except Exception as exc:  # network and parse failures
+        except Exception as exc:
             self._json(502, {"error": str(exc)})
 
     def _file(self) -> None:
@@ -88,61 +99,20 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(html)
 
     def _klines(self, query: dict[str, list[str]]) -> None:
-        symbol = _parse_symbols(query.get("symbol", [""])[0])[0]
+        symbol = _pool(query.get("symbol", ["BTC"])[0])["symbol"]
         interval = query.get("interval", ["15m"])[0]
         if interval not in INTERVALS:
             raise ValueError("invalid interval")
         limit = int(query.get("limit", ["500"])[0])
-        limit = max(10, min(limit, 1000))
-        path = f"/api/v3/klines?symbol={symbol}&interval={interval}&limit={limit}"
-        rows = _binance(path)
-        bars = [
-            {
-                "time": int(row[0] / 1000),
-                "open": float(row[1]),
-                "high": float(row[2]),
-                "low": float(row[3]),
-                "close": float(row[4]),
-                "volume": float(row[5]),
-            }
-            for row in rows
-        ]
-        self._json(200, bars)
+        limit = max(2, min(limit, 1000))
+        self._json(200, asyncio.run(_klines(symbol, interval, limit)))
 
     def _tickers(self, query: dict[str, list[str]]) -> None:
         symbols = _parse_symbols(query.get("symbols", [""])[0])
-        encoded = urllib.parse.quote(json.dumps(symbols, separators=(",", ":")))
-        rows = _binance(f"/api/v3/ticker/24hr?symbols={encoded}")
-        if isinstance(rows, dict):
-            rows = [rows]
-        payload = [
-            {
-                "symbol": row["symbol"],
-                "last": float(row["lastPrice"]),
-                "open": float(row["openPrice"]),
-                "high": float(row["highPrice"]),
-                "low": float(row["lowPrice"]),
-                "volume": float(row["volume"]),
-                "changePct": float(row["priceChangePercent"]),
-            }
-            for row in rows
-        ]
-        self._json(200, payload)
-
-    def _book(self, query: dict[str, list[str]]) -> None:
-        symbol = _parse_symbols(query.get("symbol", [""])[0])[0]
-        row = _binance(f"/api/v3/ticker/bookTicker?symbol={symbol}")
-        self._json(
-            200,
-            {
-                "symbol": row["symbol"],
-                "bid": float(row["bidPrice"]),
-                "ask": float(row["askPrice"]),
-            },
-        )
+        self._json(200, asyncio.run(_tickers(symbols)))
 
     def _signal(self, query: dict[str, list[str]]) -> None:
-        symbol = _parse_symbols(query.get("symbol", [""])[0])[0]
+        symbol = _pool(query.get("symbol", ["BTC"])[0])["symbol"]
         now = time.time()
         with _signal_lock:
             cached = _signal_cache.get(symbol)
@@ -164,47 +134,99 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def _history(symbol: str, interval: str, bars: int) -> list:
-    collected: list = []
-    end_ms: int | None = None
-    seen_open: int | None = None
-    while len(collected) < bars:
-        path = f"/api/v3/klines?symbol={symbol}&interval={interval}&limit=1000"
-        if end_ms is not None:
-            path += f"&endTime={end_ms}"
-        batch = _binance(path)
-        if not isinstance(batch, list) or not batch:
-            break
-        if end_ms is not None:
-            batch = [row for row in batch if int(row[0]) <= end_ms]
-        if not batch:
-            break
-        first_open = int(batch[0][0])
-        if seen_open is not None and first_open >= seen_open:
-            break
-        seen_open = first_open
-        collected = batch + collected
-        end_ms = first_open - 1
-        if len(batch) < 2:
-            break
-    unique = {int(row[0]): row for row in collected}
-    ordered = [unique[key] for key in sorted(unique)]
-    return ordered[-bars:]
+def _bars(points: list) -> list[dict]:
+    ordered = sorted(points, key=lambda point: point.timestamp)
+    return [
+        {
+            "time": int(point.timestamp),
+            "open": float(point.open),
+            "high": float(point.high),
+            "low": float(point.low),
+            "close": float(point.close),
+            "volume": float(point.volume),
+        }
+        for point in ordered
+    ]
 
 
-def _frame(rows: list):
+def _frame(points: list):
     import pandas as pd
 
+    bars = _bars(points)
     return pd.DataFrame(
         {
-            "timestamp": pd.to_datetime([int(row[0]) for row in rows], unit="ms"),
-            "open": [float(row[1]) for row in rows],
-            "high": [float(row[2]) for row in rows],
-            "low": [float(row[3]) for row in rows],
-            "close": [float(row[4]) for row in rows],
-            "volume": [float(row[5]) for row in rows],
+            "timestamp": pd.to_datetime([bar["time"] for bar in bars], unit="s"),
+            "open": [bar["open"] for bar in bars],
+            "high": [bar["high"] for bar in bars],
+            "low": [bar["low"] for bar in bars],
+            "close": [bar["close"] for bar in bars],
+            "volume": [bar["volume"] for bar in bars],
         }
     )
+
+
+async def _klines(symbol: str, interval: str, limit: int) -> list[dict]:
+    pool = _pool(symbol)
+    async with CoingeckoClient() as client:
+        if interval == "5m":
+            response = await client.get_pool_ohlcv_minute(pool["address"], aggregate=5, limit=limit)
+        elif interval == "15m":
+            response = await client.get_pool_ohlcv_minute(pool["address"], aggregate=15, limit=limit)
+        elif interval == "1h":
+            response = await client.get_pool_ohlcv(pool["address"], timeframe="hour", aggregate=1, limit=limit)
+        elif interval == "4h":
+            response = await client.get_pool_ohlcv(pool["address"], timeframe="hour", aggregate=4, limit=limit)
+        else:
+            response = await client.get_pool_ohlcv_day(pool["address"], limit=min(limit, 183))
+    return _bars(response.to_datapoints())
+
+
+def _number(value: object) -> float:
+    if value in (None, ""):
+        return 0.0
+    return float(value)
+
+
+async def _tickers(symbols: list[str]) -> list[dict]:
+    async with CoingeckoClient() as client:
+        payload = []
+        for symbol in symbols:
+            pool = _pool(symbol)
+            info = await client._request("GET", f"/onchain/networks/solana/pools/{pool['address']}")
+            hours = await client.get_pool_ohlcv(pool["address"], timeframe="hour", aggregate=1, limit=24)
+            attributes = info["data"]["attributes"]
+            points = hours.to_datapoints()
+            change = (attributes.get("price_change_percentage") or {}).get("h24")
+            volume = (attributes.get("volume_usd") or {}).get("h24")
+            payload.append(
+                {
+                    "symbol": symbol,
+                    "label": pool["label"],
+                    "name": attributes.get("name") or pool["name"],
+                    "last": _number(attributes.get("base_token_price_usd")),
+                    "changePct": _number(change),
+                    "high": max((point.high for point in points), default=None),
+                    "low": min((point.low for point in points), default=None),
+                    "volume": _number(volume),
+                    "reserve": _number(attributes.get("reserve_in_usd")),
+                }
+            )
+        return payload
+
+
+async def _strategy_frames(address: str) -> dict:
+    async with CoingeckoClient() as client:
+        candles = {
+            "15m": await client.fetch_full_15m_history(address, max_candles=2500),
+            "1h": await client.fetch_full_ohlcv_history(
+                address, timeframe="hour", aggregate=1, max_candles=1000
+            ),
+            "4h": await client.fetch_full_ohlcv_history(
+                address, timeframe="hour", aggregate=4, max_candles=400
+            ),
+            "1d": await client.fetch_full_daily_history(address, max_candles=120),
+        }
+    return {name: _frame(ohlcv.data) for name, ohlcv in candles.items()}
 
 
 def _utc_stamp(value: datetime) -> str:
@@ -220,11 +242,25 @@ def _bar_open_unix(close_time: datetime) -> int:
     return int(opened.replace(tzinfo=timezone.utc).timestamp())
 
 
-def _targets(entry: float, stop: float, side: str) -> tuple[float, float, float, float]:
-    risk = (entry - stop) if side == "long" else (stop - entry)
-    if side == "long":
-        return entry + risk, entry + 2 * risk, entry + 3 * risk, risk
-    return entry - risk, entry - 2 * risk, entry - 3 * risk, risk
+def _short_trail(frame, entry_time: datetime, entry: float, initial_stop: float, risk: float) -> tuple[float, bool, float]:
+    """Replay the R2 stop: move to breakeven after +1R, then trail 1R behind the best low."""
+    stop = initial_stop
+    best_r = 0.0
+    trailing = False
+    entry_naive = entry_time.replace(tzinfo=None)
+    for row in frame.itertuples(index=False):
+        close_time = row.timestamp.to_pydatetime().replace(tzinfo=None) + timedelta(minutes=15)
+        if close_time <= entry_naive:
+            continue
+        if row.high >= stop:
+            break
+        best_r = max(best_r, (entry - float(row.low)) / risk)
+        if best_r >= 1.0:
+            trailed = entry - (best_r - 1.0) * risk
+            if trailed < stop:
+                stop = trailed
+                trailing = True
+    return stop, trailing, best_r
 
 
 def _open_trade(signals: list) -> tuple[object | None, object | None]:
@@ -239,38 +275,68 @@ def _open_trade(signals: list) -> tuple[object | None, object | None]:
     return current, last_exit
 
 
-def _pack(symbol: str, strategy: str, side: str, signal: object) -> dict:
+def _pack(symbol: str, strategy: str, side: str, signal: object, frame_15m) -> dict:
     entry = float(signal.price)
-    stop = float(signal.stop_loss)
-    tp1, tp2, tp3, risk = _targets(entry, stop, side)
-    return {
+    initial_stop = float(signal.stop_loss)
+    risk = (entry - initial_stop) if side == "long" else (initial_stop - entry)
+    payload = {
         "symbol": symbol,
         "active": True,
         "strategy": strategy,
         "side": side,
         "entry": entry,
-        "stopLoss": stop,
-        "tp1": tp1,
-        "tp2": tp2,
-        "tp3": tp3,
+        "initialStop": initial_stop,
+        "stopLoss": initial_stop,
         "risk": risk,
+        "breakeven": entry,
+        "plus1r": None,
+        "tp": None,
+        "trailing": False,
+        "bestR": 0.0,
         "barTime": _bar_open_unix(signal.timestamp),
         "entryTime": _utc_stamp(signal.timestamp),
         "lastExitReason": None,
         "lastExitTime": None,
     }
+    if side == "long":
+        payload["tp"] = entry + 2 * risk
+        return payload
+    current_stop, trailing, best_r = _short_trail(frame_15m, signal.timestamp, entry, initial_stop, risk)
+    payload["stopLoss"] = current_stop
+    payload["plus1r"] = entry - risk
+    payload["trailing"] = trailing
+    payload["bestR"] = best_r
+    return payload
+
+
+def _flat(symbol: str, reason: str | None = None, when: str | None = None) -> dict:
+    return {
+        "symbol": symbol,
+        "active": False,
+        "strategy": "dip_desk",
+        "side": None,
+        "entry": None,
+        "initialStop": None,
+        "stopLoss": None,
+        "risk": None,
+        "breakeven": None,
+        "plus1r": None,
+        "tp": None,
+        "trailing": False,
+        "bestR": None,
+        "barTime": None,
+        "entryTime": None,
+        "lastExitReason": reason,
+        "lastExitTime": when,
+    }
 
 
 def compute_signal(symbol: str) -> dict:
-    """Run Dip Desk on recent Binance candles and return the open trade, if any."""
+    """Run Dip Desk on Coingecko USD candles and return the open trade, if any."""
     from lab.strategy.dip_desk import DipDeskLongStrategy, DipDeskShortStrategy, MultiTimeframeData
 
-    frames = {
-        "15m": _frame(_history(symbol, "15m", 2500)),
-        "1h": _frame(_history(symbol, "1h", 1000)),
-        "4h": _frame(_history(symbol, "4h", 400)),
-        "1d": _frame(_history(symbol, "1d", 120)),
-    }
+    pool = _pool(symbol)
+    frames = asyncio.run(_strategy_frames(pool["address"]))
     mtf = MultiTimeframeData(frames["15m"], frames["1h"], frames["4h"], frames["1d"])
     candidates: list[tuple[datetime, dict, object | None]] = []
     for strategy, side in (
@@ -281,29 +347,14 @@ def compute_signal(symbol: str) -> dict:
         signals = strategy.generate_signals_mtf(prepared)
         current, last_exit = _open_trade(signals)
         if current is not None and current.stop_loss is not None:
-            packed = _pack(symbol, strategy.name, side, current)
+            packed = _pack(symbol, strategy.name, side, current, frames["15m"])
             candidates.append((current.timestamp, packed, None))
         elif signals:
             latest = signals[-1]
             candidates.append((latest.timestamp, {}, last_exit or latest))
 
     if not candidates:
-        return {
-            "symbol": symbol,
-            "active": False,
-            "strategy": "dip_desk",
-            "side": None,
-            "entry": None,
-            "stopLoss": None,
-            "tp1": None,
-            "tp2": None,
-            "tp3": None,
-            "risk": None,
-            "barTime": None,
-            "entryTime": None,
-            "lastExitReason": None,
-            "lastExitTime": None,
-        }
+        return _flat(symbol)
 
     open_ones = [item for item in candidates if item[1]]
     if open_ones:
@@ -313,22 +364,7 @@ def compute_signal(symbol: str) -> dict:
     last = max(candidates, key=lambda item: item[0])[2]
     reason = getattr(last, "exit_reason", None) if last is not None else None
     when = _utc_stamp(last.timestamp) if last is not None else None
-    return {
-        "symbol": symbol,
-        "active": False,
-        "strategy": "dip_desk",
-        "side": None,
-        "entry": None,
-        "stopLoss": None,
-        "tp1": None,
-        "tp2": None,
-        "tp3": None,
-        "risk": None,
-        "barTime": None,
-        "entryTime": None,
-        "lastExitReason": reason,
-        "lastExitTime": when,
-    }
+    return _flat(symbol, reason, when)
 
 
 def main() -> None:
