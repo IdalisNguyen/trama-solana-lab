@@ -1,6 +1,8 @@
 """The short trailing stop used by both the backtest and the dashboard."""
 
-from lab.strategy.dip_desk import ShortTrailState, advance_short_trail, replay_short_trail
+from datetime import datetime
+
+from lab.strategy.dip_desk import ShortTrailState, advance_short_trail, manual_release_due, replay_short_trail
 
 ENTRY = 100.0
 RISK = 10.0
@@ -98,3 +100,14 @@ def test_custom_trail_thresholds_are_honored() -> None:
     assert state.best_r == 2.0
     assert state.stop == 85.0
     assert state.trailing is True
+
+
+def test_a_paper_close_waits_until_the_close_time() -> None:
+    entry = datetime(2026, 12, 10, 2, 0)
+    closed = datetime(2026, 12, 10, 8, 0)
+    releases = {entry: closed}
+
+    assert manual_release_due(entry, datetime(2026, 12, 10, 3, 0), releases, False) is False
+    assert manual_release_due(entry, closed, releases, False) is True
+    assert manual_release_due(entry, datetime(2026, 12, 10, 7, 0), releases, True) is True
+    assert manual_release_due(entry, closed, None, True) is False

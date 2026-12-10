@@ -85,7 +85,7 @@ python serve_dashboard.py
 
 Open http://127.0.0.1:8765
 
-The server listens on localhost only. It serves the chart and the read-only `/api/klines`, `/api/tickers`, and `/api/signal` routes. It does not serve the rest of the repository. `COINGECKO_API_KEY` in `.env` is required. The chart shows three pools: cbBTC/USDC, WETH/SOL (USD price), and the deepest SOL/USDC pool. A long shows entry, stop, and the 2R target. A short shows entry, the current trailing stop, and the +1R breakeven milestone.
+The server listens on localhost only. It serves the chart and the `/api/klines`, `/api/tickers`, `/api/signal`, and `/api/signals` routes. It does not serve the rest of the repository. `COINGECKO_API_KEY` in `.env` is required. The chart shows three pools: cbBTC/USDC, WETH/SOL (USD price), and the deepest SOL/USDC pool. A long shows entry, stop, and the 2R target. A short shows entry, the current trailing stop, and the +1R breakeven milestone. The FVG that the signal tested is drawn as a band across the chart. Hover a level to read it. Dismiss hides that drawing, and the saved list can show it again. Close ends that paper trade so the next scan can look for a new entry; the same FVG stays blocked for 14 days. Those rows are stored in the `dashboard_signals` table of the lab database. The `signals` table is still the backtest history.
 
 ## CLI Commands
 

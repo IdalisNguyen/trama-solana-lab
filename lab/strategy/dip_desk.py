@@ -27,7 +27,7 @@ CRITICAL: All zones and indicators are point-in-time:
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -189,6 +189,50 @@ def replay_short_trail(
         if stopped:
             break
     return state
+
+
+def _naive_utc(value: datetime) -> datetime:
+    if isinstance(value, pd.Timestamp):
+        value = value.to_pydatetime()
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def manual_release_due(
+    entry_time: datetime | None,
+    bar_close: datetime,
+    release_at: dict[datetime, datetime] | None,
+    is_last_bar: bool,
+) -> bool:
+    """True when a paper close should exit this position on this bar."""
+    if entry_time is None or not release_at:
+        return False
+    entry = _naive_utc(entry_time)
+    closed_at = None
+    for key, moment in release_at.items():
+        if abs((_naive_utc(key) - entry).total_seconds()) < 1:
+            closed_at = _naive_utc(moment)
+            break
+    if closed_at is None:
+        return False
+    return is_last_bar or _naive_utc(bar_close) >= closed_at
+
+
+def _zone_origin_iso(df_1h: pd.DataFrame, zone: object) -> str | None:
+    """Open time of the first 1h candle in the gap, two bars before candle 3."""
+    index = getattr(zone, "bar_index", None)
+    if not isinstance(index, int) or df_1h.empty:
+        return None
+    origin_index = max(0, index - 2)
+    if origin_index >= len(df_1h):
+        return None
+    raw = df_1h["timestamp"].iloc[origin_index]
+    if isinstance(raw, pd.Timestamp):
+        raw = raw.to_pydatetime()
+    if isinstance(raw, datetime):
+        return raw.isoformat()
+    return None
 
 
 def _get_closed_htf_row(
@@ -373,6 +417,7 @@ class DipDeskLongStrategy(BaseStrategy):
     def generate_signals_mtf(
         self,
         prepared_data: dict[str, pd.DataFrame],
+        release_at: dict[datetime, datetime] | None = None,
     ) -> list[TradeSignal]:
         """
         Generate long entry and exit signals from multi-timeframe data.
@@ -431,6 +476,16 @@ class DipDeskLongStrategy(BaseStrategy):
                 continue
 
             if in_position:
+                if manual_release_due(entry_time, ts_close, release_at, i == len(df_15m) - 1):
+                    signals.append(TradeSignal(
+                        signal_type=SignalType.EXIT_LONG,
+                        timestamp=ts_close,
+                        price=Decimal(str(close)),
+                        exit_reason="manual",
+                    ))
+                    in_position = False
+                    continue
+
                 if entry_time and (ts_close - entry_time).days >= self._params.max_hold_days:
                     signals.append(TradeSignal(
                         signal_type=SignalType.EXIT_LONG,
@@ -527,6 +582,7 @@ class DipDeskLongStrategy(BaseStrategy):
                             "zone_hi": picked_zone.hi,
                             "zone_type": picked_zone.zone_type.value,
                             "zone_valid_from": picked_zone.valid_from.isoformat(),
+                            "zone_origin": _zone_origin_iso(df_1h, picked_zone),
                             "below_pct": below_pct,
                             "mv24": mv24,
                             "atr14": atr14,
@@ -672,6 +728,7 @@ class DipDeskShortStrategy(BaseStrategy):
     def generate_signals_mtf(
         self,
         prepared_data: dict[str, pd.DataFrame],
+        release_at: dict[datetime, datetime] | None = None,
     ) -> list[TradeSignal]:
         """
         Generate short entry and exit signals from multi-timeframe data.
@@ -738,6 +795,18 @@ class DipDeskShortStrategy(BaseStrategy):
                 continue
 
             if in_position and entry_price and risk_r:
+                if manual_release_due(entry_time, ts_close, release_at, i == len(df_15m) - 1):
+                    signals.append(TradeSignal(
+                        signal_type=SignalType.EXIT_SHORT,
+                        timestamp=ts_close,
+                        price=Decimal(str(close)),
+                        exit_reason="manual",
+                    ))
+                    in_position = False
+                    best_r = 0.0
+                    trailing = False
+                    continue
+
                 if entry_time and (ts_close - entry_time).days >= self._params.max_hold_days:
                     signals.append(TradeSignal(
                         signal_type=SignalType.EXIT_SHORT,
@@ -852,6 +921,7 @@ class DipDeskShortStrategy(BaseStrategy):
                             "zone_hi": picked_zone.hi,
                             "zone_type": picked_zone.zone_type.value,
                             "zone_valid_from": picked_zone.valid_from.isoformat(),
+                            "zone_origin": _zone_origin_iso(df_1h, picked_zone),
                             "above_pct": above_pct,
                             "atr14": atr14,
                             "risk_r": risk_r,

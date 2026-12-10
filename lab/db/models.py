@@ -5,7 +5,9 @@ from decimal import Decimal
 from uuid import uuid4
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
@@ -117,6 +119,20 @@ class Signal(Base):
         Index("ix_signal_pool_timestamp", "pool_id", "timestamp"),
         Index("ix_signal_strategy", "strategy_name", "timestamp"),
     )
+
+
+class DashboardSignal(Base):
+    """A chart signal the dashboard can show or hide."""
+
+    __tablename__ = "dashboard_signals"
+
+    id: Mapped[str] = mapped_column(String(160), primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    applied: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    closed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    saved_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
+    payload: Mapped[dict] = mapped_column(JSON, nullable=False)
 
 
 class BacktestRun(Base):
