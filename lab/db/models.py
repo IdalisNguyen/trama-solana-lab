@@ -2,7 +2,6 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional
 from uuid import uuid4
 
 from sqlalchemy import (
@@ -14,7 +13,6 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
-    Text,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -35,18 +33,18 @@ class Pool(Base):
     address: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     dex_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    
+
     base_token_address: Mapped[str] = mapped_column(String(64), nullable=False)
     base_token_symbol: Mapped[str] = mapped_column(String(32), nullable=False)
     quote_token_address: Mapped[str] = mapped_column(String(64), nullable=False)
     quote_token_symbol: Mapped[str] = mapped_column(String(32), nullable=False)
-    
-    reserve_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    volume_24h_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    fee_tier: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    
-    metadata_json: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
-    
+
+    reserve_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    volume_24h_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    fee_tier: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    metadata_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, default=datetime.utcnow
     )
@@ -68,16 +66,16 @@ class Candle(Base):
     pool_id: Mapped[str] = mapped_column(
         UUID(as_uuid=False), ForeignKey("pools.id"), nullable=False
     )
-    
+
     timestamp: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     timeframe: Mapped[str] = mapped_column(String(8), nullable=False, default="4h")
-    
+
     open: Mapped[Decimal] = mapped_column(Numeric(36, 18), nullable=False)
     high: Mapped[Decimal] = mapped_column(Numeric(36, 18), nullable=False)
     low: Mapped[Decimal] = mapped_column(Numeric(36, 18), nullable=False)
     close: Mapped[Decimal] = mapped_column(Numeric(36, 18), nullable=False)
     volume: Mapped[Decimal] = mapped_column(Numeric(36, 18), nullable=False)
-    
+
     pool: Mapped["Pool"] = relationship("Pool", back_populates="candles")
 
     __table_args__ = (
@@ -95,20 +93,20 @@ class Signal(Base):
     pool_id: Mapped[str] = mapped_column(
         UUID(as_uuid=False), ForeignKey("pools.id"), nullable=False
     )
-    
+
     strategy_name: Mapped[str] = mapped_column(String(64), nullable=False)
     signal_type: Mapped[str] = mapped_column(String(16), nullable=False)  # 'entry', 'exit'
     direction: Mapped[str] = mapped_column(String(8), nullable=False, default="long")
-    
+
     timestamp: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     price: Mapped[Decimal] = mapped_column(Numeric(36, 18), nullable=False)
-    
-    resistance_level: Mapped[Optional[Decimal]] = mapped_column(Numeric(36, 18), nullable=True)
-    stop_loss: Mapped[Optional[Decimal]] = mapped_column(Numeric(36, 18), nullable=True)
-    trama_value: Mapped[Optional[Decimal]] = mapped_column(Numeric(36, 18), nullable=True)
-    
-    metadata_json: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
-    
+
+    resistance_level: Mapped[Decimal | None] = mapped_column(Numeric(36, 18), nullable=True)
+    stop_loss: Mapped[Decimal | None] = mapped_column(Numeric(36, 18), nullable=True)
+    trama_value: Mapped[Decimal | None] = mapped_column(Numeric(36, 18), nullable=True)
+
+    metadata_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, default=datetime.utcnow
     )
@@ -130,35 +128,35 @@ class BacktestRun(Base):
     pool_id: Mapped[str] = mapped_column(
         UUID(as_uuid=False), ForeignKey("pools.id"), nullable=False
     )
-    
+
     strategy_name: Mapped[str] = mapped_column(String(64), nullable=False)
-    strategy_params: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
-    
+    strategy_params: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
     start_date: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     end_date: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    
+
     initial_capital: Mapped[float] = mapped_column(Float, nullable=False)
     final_capital: Mapped[float] = mapped_column(Float, nullable=False)
-    
+
     # With costs
     total_return_pct: Mapped[float] = mapped_column(Float, nullable=False)
     win_rate: Mapped[float] = mapped_column(Float, nullable=False)
-    profit_factor: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    profit_factor: Mapped[float | None] = mapped_column(Float, nullable=True)
     max_drawdown_pct: Mapped[float] = mapped_column(Float, nullable=False)
     num_trades: Mapped[int] = mapped_column(Integer, nullable=False)
-    
+
     # Without costs (for comparison)
-    total_return_pct_no_cost: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    win_rate_no_cost: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    profit_factor_no_cost: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    max_drawdown_pct_no_cost: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    
+    total_return_pct_no_cost: Mapped[float | None] = mapped_column(Float, nullable=True)
+    win_rate_no_cost: Mapped[float | None] = mapped_column(Float, nullable=True)
+    profit_factor_no_cost: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_drawdown_pct_no_cost: Mapped[float | None] = mapped_column(Float, nullable=True)
+
     # Cost assumptions
     fee_bps: Mapped[float] = mapped_column(Float, nullable=False, default=30.0)
     slippage_bps: Mapped[float] = mapped_column(Float, nullable=False, default=30.0)
-    
-    metadata_json: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
-    
+
+    metadata_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, default=datetime.utcnow
     )
@@ -176,25 +174,25 @@ class Trade(Base):
     backtest_run_id: Mapped[str] = mapped_column(
         UUID(as_uuid=False), ForeignKey("backtest_runs.id"), nullable=False
     )
-    
+
     entry_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
-    exit_time: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
-    
+    exit_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
     entry_price: Mapped[Decimal] = mapped_column(Numeric(36, 18), nullable=False)
-    exit_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(36, 18), nullable=True)
-    
+    exit_price: Mapped[Decimal | None] = mapped_column(Numeric(36, 18), nullable=True)
+
     position_size: Mapped[float] = mapped_column(Float, nullable=False)
-    
-    pnl: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    pnl_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    pnl_no_cost: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    
-    exit_reason: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    
+
+    pnl: Mapped[float | None] = mapped_column(Float, nullable=True)
+    pnl_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    pnl_no_cost: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    exit_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
     fees_paid: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     slippage_cost: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    
-    metadata_json: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
+
+    metadata_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     backtest_run: Mapped["BacktestRun"] = relationship("BacktestRun", back_populates="trades")
 

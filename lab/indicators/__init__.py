@@ -1,25 +1,27 @@
 """Technical indicators for trading strategies."""
 
-from lab.indicators.trama import trama, pivot_high, pivot_low
 from lab.indicators.core import (
-    ema,
     atr,
-    vwap_rolling,
-    pivot_low_fractal,
-    pivot_high_fractal,
+    ema,
     higher_low,
     lower_high,
-    vwap_reclaim,
-    vwap_loss,
-    range_7d,
     move_24h,
+    pivot_high_fractal,
+    pivot_low_fractal,
+    range_7d,
+    vwap_loss,
+    vwap_reclaim,
+    vwap_rolling,
 )
+from lab.indicators.trama import pivot_high, pivot_low, trama
 from lab.indicators.zones import (
     FVGZone,
-    ZoneType,
     ZoneSide,
-    detect_fvg_zones,
+    ZoneType,
     check_zone_touch,
+    detect_fvg_zones,
+    detect_fvg_zones_pit,
+    get_valid_zones_at,
     pick_zone,
 )
 
@@ -45,6 +47,8 @@ __all__ = [
     "ZoneType",
     "ZoneSide",
     "detect_fvg_zones",
+    "detect_fvg_zones_pit",
+    "get_valid_zones_at",
     "check_zone_touch",
     "pick_zone",
 ]
