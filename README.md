@@ -112,7 +112,7 @@ Based on the author's own trading rules, re-implemented from scratch.
 **Entry Conditions (all must be true):**
 1. **Dip Band**: Price is 3-5% below the 7-day high (168 1h bars)
 2. **15m Trigger**: VWAP reclaim OR higher low pattern on 15m
-3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG)
+3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal. The trade enters on a later 15m close that retests the same FVG after price has closed back outside it.
 4. **No Falling Knife**: 24h price change >= -2%
 
 **Exit Rules:**
@@ -127,7 +127,7 @@ Based on the author's own trading rules, re-implemented from scratch.
 **Entry Conditions (all must be true):**
 1. **Rally**: Price is >= 3% above the 7-day low
 2. **15m Trigger**: VWAP loss OR lower high pattern on 15m
-3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG)
+3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal. The trade enters on a later 15m close that retests the same FVG after price has closed back outside it.
 4. **4h Trend**: Price < EMA50 on 4h
 5. **Daily Trend**: Price < EMA20 on 1d (or EMA unavailable)
 

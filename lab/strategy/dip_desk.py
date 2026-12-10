@@ -219,6 +219,48 @@ def manual_release_due(
     return is_last_bar or _naive_utc(bar_close) >= closed_at
 
 
+@dataclass
+class PendingFvg:
+    """A setup that touched its FVG and is waiting for a later retest."""
+
+    zone: object
+    armed_at: datetime
+    left: bool = False
+
+
+def advance_fvg_retest(
+    pending: PendingFvg,
+    *,
+    close: float,
+    high: float,
+    low: float,
+    is_bullish: bool,
+    is_bearish: bool,
+    zone_alive: bool,
+) -> str:
+    """Advance a pending FVG. Returns ``enter``, ``wait``, or ``drop``.
+
+    The arming touch is the signal. Entry is a later bar that comes back
+    into the same zone after price has closed outside it.
+    """
+    if not zone_alive:
+        return "drop"
+    zone = pending.zone
+    if zone.side == ZoneSide.SHORT:
+        failed = close > zone.hi
+        away = close < zone.lo
+    else:
+        failed = close < zone.lo
+        away = close > zone.hi
+    if failed:
+        return "drop"
+    if pending.left and check_zone_touch(zone, high, low, close, is_bullish, is_bearish):
+        return "enter"
+    if away:
+        pending.left = True
+    return "wait"
+
+
 def _zone_origin_iso(df_1h: pd.DataFrame, zone: object) -> str | None:
     """Open time of the first 1h candle in the gap, two bars before candle 3."""
     index = getattr(zone, "bar_index", None)
@@ -439,6 +481,7 @@ class DipDeskLongStrategy(BaseStrategy):
         signals: list[TradeSignal] = []
 
         in_position = False
+        pending: PendingFvg | None = None
         entry_time: datetime | None = None
         stop_loss: float | None = None
         take_profit: float | None = None
@@ -555,43 +598,74 @@ class DipDeskLongStrategy(BaseStrategy):
 
                 knife_ok = not np.isnan(mv24) and mv24 >= self._params.knife_filter_pct
 
+                cooling = False
                 if last_signal_time:
                     hours_since = (ts_close - last_signal_time).total_seconds() / 3600
-                    if hours_since < self._params.cooldown_hours:
+                    cooling = hours_since < self._params.cooldown_hours
+
+                entry_zone = None
+                if pending is not None:
+                    alive = pending.zone.is_valid_at(ts_close) and any(
+                        zone is pending.zone for zone in valid_zones
+                    )
+                    action = advance_fvg_retest(
+                        pending,
+                        close=close,
+                        high=high,
+                        low=low,
+                        is_bullish=is_bullish,
+                        is_bearish=is_bearish,
+                        zone_alive=alive,
+                    )
+                    if action == "drop":
+                        pending = None
+                    elif action == "enter" and not cooling:
+                        entry_zone = pending.zone
+                        armed_at = pending.armed_at
+                        pending = None
+                    else:
                         continue
 
-                if r1_dip and r2_trigger and r3_zone and knife_ok and picked_zone:
-                    zone_stop = picked_zone.lo * (1 - self._params.zone_stop_buffer_pct)
-                    atr_stop = close - self._params.atr_stop_multiplier * atr14
-                    stop_loss = min(zone_stop, atr_stop)
+                if entry_zone is None:
+                    if cooling:
+                        continue
+                    if r1_dip and r2_trigger and r3_zone and knife_ok and picked_zone:
+                        pending = PendingFvg(zone=picked_zone, armed_at=ts_close)
+                    continue
 
-                    risk_r = close - stop_loss
-                    take_profit = close + self._params.target_r_multiple * risk_r
+                picked_zone = entry_zone
+                zone_stop = picked_zone.lo * (1 - self._params.zone_stop_buffer_pct)
+                atr_stop = close - self._params.atr_stop_multiplier * atr14
+                stop_loss = min(zone_stop, atr_stop)
 
-                    used_zones[picked_zone.zone_key()] = ts_close
-                    last_signal_time = ts_close
+                risk_r = close - stop_loss
+                take_profit = close + self._params.target_r_multiple * risk_r
 
-                    signals.append(TradeSignal(
-                        signal_type=SignalType.ENTRY_LONG,
-                        timestamp=ts_close,
-                        price=Decimal(str(close)),
-                        stop_loss=Decimal(str(stop_loss)),
-                        take_profit=Decimal(str(take_profit)),
-                        metadata={
-                            "zone_lo": picked_zone.lo,
-                            "zone_hi": picked_zone.hi,
-                            "zone_type": picked_zone.zone_type.value,
-                            "zone_valid_from": picked_zone.valid_from.isoformat(),
-                            "zone_origin": _zone_origin_iso(df_1h, picked_zone),
-                            "below_pct": below_pct,
-                            "mv24": mv24,
-                            "atr14": atr14,
-                            "risk_r": risk_r,
-                        },
-                    ))
+                used_zones[picked_zone.zone_key()] = ts_close
+                last_signal_time = ts_close
 
-                    in_position = True
-                    entry_time = ts_close
+                signals.append(TradeSignal(
+                    signal_type=SignalType.ENTRY_LONG,
+                    timestamp=ts_close,
+                    price=Decimal(str(close)),
+                    stop_loss=Decimal(str(stop_loss)),
+                    take_profit=Decimal(str(take_profit)),
+                    metadata={
+                        "zone_lo": picked_zone.lo,
+                        "zone_hi": picked_zone.hi,
+                        "zone_type": picked_zone.zone_type.value,
+                        "zone_valid_from": picked_zone.valid_from.isoformat(),
+                        "zone_origin": _zone_origin_iso(df_1h, picked_zone),
+                        "armed_at": armed_at.isoformat(),
+                        "below_pct": below_pct,
+                        "mv24": mv24,
+                        "atr14": atr14,
+                        "risk_r": risk_r,
+                    },
+                ))
+
+                in_position = True
+                entry_time = ts_close
 
         return signals
 
@@ -748,6 +822,7 @@ class DipDeskShortStrategy(BaseStrategy):
         signals: list[TradeSignal] = []
 
         in_position = False
+        pending: PendingFvg | None = None
         entry_price: float | None = None
         entry_time: datetime | None = None
         stop_loss: float | None = None
@@ -890,50 +965,78 @@ class DipDeskShortStrategy(BaseStrategy):
                 ema50_4h = h4_ema50[h4_idx] if h4_idx >= 0 else np.nan
                 ema_4h_ok = not np.isnan(ema50_4h) and close < ema50_4h
 
-                if not ema_4h_ok:
-                    continue
-
                 ema20_1d = d1_ema20[d1_idx] if d1_idx >= 0 else np.nan
                 d1_ok = np.isnan(ema20_1d) or close < ema20_1d
 
+                cooling = False
                 if last_signal_time:
                     hours_since = (ts_close - last_signal_time).total_seconds() / 3600
-                    if hours_since < self._params.cooldown_hours:
+                    cooling = hours_since < self._params.cooldown_hours
+
+                entry_zone = None
+                if pending is not None:
+                    alive = pending.zone.is_valid_at(ts_close) and any(
+                        zone is pending.zone for zone in valid_zones
+                    )
+                    action = advance_fvg_retest(
+                        pending,
+                        close=close,
+                        high=high,
+                        low=low,
+                        is_bullish=is_bullish,
+                        is_bearish=is_bearish,
+                        zone_alive=alive,
+                    )
+                    if action == "drop":
+                        pending = None
+                    elif action == "enter" and not cooling:
+                        entry_zone = pending.zone
+                        armed_at = pending.armed_at
+                        pending = None
+                    else:
                         continue
 
-                if r1_rally and r2_trigger and r3_zone and d1_ok and picked_zone:
-                    zone_stop = picked_zone.hi * (1 + self._params.zone_stop_buffer_pct)
-                    atr_stop = close + self._params.atr_stop_multiplier * atr14
-                    stop_loss = max(zone_stop, atr_stop)
+                if entry_zone is None:
+                    if not ema_4h_ok or not d1_ok or cooling:
+                        continue
+                    if r1_rally and r2_trigger and r3_zone and picked_zone:
+                        pending = PendingFvg(zone=picked_zone, armed_at=ts_close)
+                    continue
 
-                    risk_r = stop_loss - close
+                picked_zone = entry_zone
+                zone_stop = picked_zone.hi * (1 + self._params.zone_stop_buffer_pct)
+                atr_stop = close + self._params.atr_stop_multiplier * atr14
+                stop_loss = max(zone_stop, atr_stop)
 
-                    used_zones[picked_zone.zone_key()] = ts_close
-                    last_signal_time = ts_close
+                risk_r = stop_loss - close
 
-                    signals.append(TradeSignal(
-                        signal_type=SignalType.ENTRY_SHORT,
-                        timestamp=ts_close,
-                        price=Decimal(str(close)),
-                        stop_loss=Decimal(str(stop_loss)),
-                        metadata={
-                            "zone_lo": picked_zone.lo,
-                            "zone_hi": picked_zone.hi,
-                            "zone_type": picked_zone.zone_type.value,
-                            "zone_valid_from": picked_zone.valid_from.isoformat(),
-                            "zone_origin": _zone_origin_iso(df_1h, picked_zone),
-                            "above_pct": above_pct,
-                            "atr14": atr14,
-                            "risk_r": risk_r,
-                            "paper_only": True,
-                        },
-                    ))
+                used_zones[picked_zone.zone_key()] = ts_close
+                last_signal_time = ts_close
 
-                    in_position = True
-                    entry_price = close
-                    entry_time = ts_close
-                    best_r = 0.0
-                    trailing = False
+                signals.append(TradeSignal(
+                    signal_type=SignalType.ENTRY_SHORT,
+                    timestamp=ts_close,
+                    price=Decimal(str(close)),
+                    stop_loss=Decimal(str(stop_loss)),
+                    metadata={
+                        "zone_lo": picked_zone.lo,
+                        "zone_hi": picked_zone.hi,
+                        "zone_type": picked_zone.zone_type.value,
+                        "zone_valid_from": picked_zone.valid_from.isoformat(),
+                        "zone_origin": _zone_origin_iso(df_1h, picked_zone),
+                        "armed_at": armed_at.isoformat(),
+                        "above_pct": above_pct,
+                        "atr14": atr14,
+                        "risk_r": risk_r,
+                        "paper_only": True,
+                    },
+                ))
+
+                in_position = True
+                entry_price = close
+                entry_time = ts_close
+                best_r = 0.0
+                trailing = False
 
         return signals
 

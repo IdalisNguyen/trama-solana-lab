@@ -141,6 +141,15 @@ def make_signal_producing_mtf() -> MultiTimeframeData:
     highs_15m[reclaim_idx] = 109.0
     lows_15m[reclaim_idx] = 103.8
 
+    # The reclaim is only the signal. Price then closes above the gap and retests it.
+    extra_open = ts_15m[-1] + timedelta(minutes=15)
+    ts_15m.extend([extra_open, extra_open + timedelta(minutes=15), extra_open + timedelta(minutes=30)])
+    opens_15m = np.append(opens_15m, [109.0, 105.0, 120.0])
+    closes_15m = np.append(closes_15m, [112.0, 107.0, 121.0])
+    highs_15m = np.append(highs_15m, [112.5, 108.2, 122.0])
+    lows_15m = np.append(lows_15m, [108.8, 104.0, 119.0])
+    vols_15m = np.append(vols_15m, [10_000.0, 10_000.0, 10_000.0])
+
     df_15m = pd.DataFrame({
         "timestamp": ts_15m,
         "open": opens_15m,
