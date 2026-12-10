@@ -1,2 +1,249 @@
-# trama-solana-lab
-Backtest &amp; signal lab for Solana DEX pools using Coingecko onchain data and Jupiter quotes. Long Tail hackathon
+# TRAMA Solana Lab
+
+Backtest & signal lab for Solana DEX pools using Coingecko onchain data and Jupiter quotes.
+
+**Entry for Coingecko x Superteam "Long Tail" Solana Hackathon**  
+Trading & Financial Markets Track | Build window: 2026-12-01 to 2026-12-15
+
+> **Data powered by Coingecko API / On-chain data provided by GeckoTerminal**
+
+⚠️ **PAPER TRADING ONLY** – This software generates signals and backtests for research purposes. It does not place or execute any real trades. Short positions are simulated only (spot DEX cannot short).
+
+## Features
+
+- **Universe Selection**: Filter liquid Solana pools via Coingecko megafilter API
+- **Multi-Timeframe Data**: Fetch 15m, 1h, 4h, and 1d candles with pagination
+- **Dip Desk Strategies**: Long (R1) and Short (R2) strategies based on the author's trading rules
+- **Technical Indicators**: TRAMA, VWAP, ATR, EMA, pivot detection, FVG/IFVG zones
+- **Backtest Engine**: Long/short paper trading with per-side stats, fees, and slippage modeling
+- **Jupiter Quote Check**: Validate execution feasibility via Jupiter quote API (no transactions)
+- **PostgreSQL Storage**: Persistent storage for pools, candles, signals, and backtest results
+
+## Quick Start
+
+### Prerequisites
+
+- Python 3.11+
+- Docker (for PostgreSQL)
+- Coingecko Pro API key (Analyst plan for onchain endpoints)
+
+### Setup
+
+```bash
+# Clone and enter directory
+cd trama-solana-lab
+
+# Create virtual environment
+python -m venv venv
+source venv/bin/activate  # or `venv\Scripts\activate` on Windows
+
+# Install dependencies
+pip install -e ".[dev]"
+
+# Copy environment template
+cp .env.example .env
+# Edit .env with your COINGECKO_API_KEY
+
+# Start PostgreSQL
+docker compose up -d
+
+# Initialize database
+python -m lab init
+```
+
+### Basic Usage
+
+```bash
+# Fetch pool universe (top 30 by volume/liquidity)
+python -m lab universe fetch --top 30 --save
+
+# Fetch 180 days of 4h OHLCV data
+python -m lab fetch ohlcv --all --days 180
+
+# Run backtest with example strategy
+python -m lab backtest run --all --save
+
+# Generate signals
+python -m lab signals generate --all
+
+# Check Jupiter quote for a token
+python -m lab quote get <TOKEN_MINT> --amount 1000
+```
+
+## CLI Commands
+
+| Command | Description |
+|---------|-------------|
+| `lab init` | Initialize the database |
+| `lab universe fetch` | Fetch pools from Coingecko megafilter |
+| `lab universe list` | List pools in local database |
+| `lab fetch ohlcv` | Fetch OHLCV data for pools |
+| `lab fetch status` | Show data status per pool |
+| `lab backtest run` | Run backtest on pools |
+| `lab backtest history` | Show backtest run history |
+| `lab signals generate` | Generate trading signals |
+| `lab signals list` | List recent signals |
+| `lab quote get` | Get Jupiter swap quote |
+| `lab quote check` | Compare candle price with Jupiter quote |
+
+## Strategy Rules
+
+### Dip Desk Long (R1)
+
+Based on the author's own trading rules, re-implemented from scratch.
+
+**Entry Conditions (all must be true):**
+1. **Dip Band**: Price is 3-5% below the 7-day high (168 1h bars)
+2. **15m Trigger**: VWAP reclaim OR higher low pattern on 15m
+3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG)
+4. **No Falling Knife**: 24h price change >= -2%
+
+**Exit Rules:**
+- **Stop Loss**: Further of (zone_lo × 0.999) or (entry - 2×ATR14)
+- **Take Profit**: 2R (twice the risk)
+- **Max Hold**: 5 days
+
+### Dip Desk Short (R2)
+
+**⚠️ PAPER-ONLY**: Spot DEX cannot short. Signals are for research/perps.
+
+**Entry Conditions (all must be true):**
+1. **Rally**: Price is >= 3% above the 7-day low
+2. **15m Trigger**: VWAP loss OR lower high pattern on 15m
+3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG)
+4. **4h Trend**: Price < EMA50 on 4h
+5. **Daily Trend**: Price < EMA20 on 1d (or EMA unavailable)
+
+**Exit Rules:**
+- **Initial Stop**: Further of (zone_hi × 1.001) or (entry + 2×ATR14)
+- **Trailing Stop**: After +1R profit, stop trails 1R behind the best low
+- **Max Hold**: 5 days
+
+### Configurable Parameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `dip_band_min_pct` | 3.0 | Minimum % below 7-day high |
+| `dip_band_max_pct` | 5.0 | Maximum % below 7-day high |
+| `rally_min_pct` | 3.0 | Minimum % above 7-day low |
+| `knife_filter_pct` | -2.0 | 24h move threshold |
+| `atr_stop_multiplier` | 2.0 | ATR multiplier for stops |
+| `target_r_multiple` | 2.0 | Take profit R-multiple |
+| `trail_at_r` | 1.0 | R profit to start trailing |
+| `trail_gap_r` | 1.0 | Trailing gap in R |
+| `max_hold_days` | 5 | Maximum position hold time |
+| `cooldown_hours` | 6 | Hours between signals per pool |
+| `zone_reuse_days` | 14 | Days before zone can signal again |
+
+## How Coingecko API is Used
+
+This project uses the Coingecko Pro API (Analyst plan required) for:
+
+1. **Pool Discovery** (`GET /onchain/pools/megafilter`)
+   - Filter Solana pools by liquidity, volume, and other criteria
+   - Retrieve pool metadata including DEX, tokens, fees
+
+2. **OHLCV Data** (`GET /onchain/networks/solana/pools/{address}/ohlcv/{timeframe}`)
+   - 15-minute candles: `minute?aggregate=15` (limited history ~1-2 weeks)
+   - 1-hour candles: `hour?aggregate=1`
+   - 4-hour candles: `hour?aggregate=4`
+   - Daily candles: `day` (UTC aligned)
+   - Paginate backwards using `before_timestamp` for full history
+
+**Rate Limiting**: The client implements automatic rate limiting (default 500 req/min) with exponential backoff on errors.
+
+## How Solana is Used
+
+1. **Pool Data**: All OHLCV data comes from Solana DEX pools (Raydium, Orca, etc.) via Coingecko's onchain API
+
+2. **Jupiter Quotes**: The quote module calls Jupiter's API to:
+   - Validate that a signal's entry price is achievable
+   - Estimate real slippage and price impact for a given size
+   - **No transactions are signed or sent**
+
+3. **Token Addresses**: Pool base/quote tokens are Solana SPL token addresses
+
+## Design Decisions for DEX Port
+
+The strategies were originally designed for CEX (BTC/ETH on BingX). These adaptations were made for Solana DEX pools:
+
+| Decision | Implementation |
+|----------|----------------|
+| **Multi-timeframe** | Ingest 15m, 1h, 4h, 1d per pool |
+| **Daily candles** | UTC-aligned (not exchange's 16:00 UTC) |
+| **Signal evaluation** | On closed 15m candles; entry = that close |
+| **VWAP volume** | Uses USD volume from Coingecko |
+| **Gap handling** | Forward-fill close with zero volume |
+| **Costs** | Pool fee + slippage estimate in results |
+| **Short positions** | Paper-only (labeled in output) |
+| **Zone dedup** | Relative precision (not 4 decimals) for tiny-price tokens |
+| **SMT label** | Dropped (requires BTC+ETH correlation) |
+
+### Ambiguity Resolutions
+
+1. **Entry instant**: Signals fire on closed 15m candles (deterministic)
+2. **Expiry fill**: Uses close of last 15m bar before entry + 5 days
+3. **Conflict rule**: Applied per pool (not cross-pool)
+4. **D1 filter when unavailable**: Short passes, mirroring original behavior
+5. **Doji candles**: Neither bullish nor bearish, so zone condition fails
+
+### Effective Backtest Window
+
+Coingecko's 15m data has limited history (~1-2 weeks typically). The effective backtest window is constrained by the shortest timeframe available. The system logs the actual date range when running backtests.
+
+## Project Structure
+
+```
+trama-solana-lab/
+├── lab/
+│   ├── __main__.py      # CLI entry point
+│   ├── config.py        # pydantic-settings configuration
+│   ├── backtest/        # Backtest engine
+│   ├── coingecko/       # Coingecko API client
+│   ├── commands/        # CLI commands
+│   ├── db/              # SQLAlchemy models
+│   ├── indicators/      # Technical indicators
+│   ├── jupiter/         # Jupiter quote client
+│   ├── strategy/        # Trading strategies
+│   ├── api/             # FastAPI dashboard (TODO)
+│   └── notify/          # Telegram notifier (TODO)
+├── tests/               # pytest tests
+├── docker-compose.yml   # PostgreSQL setup
+├── pyproject.toml       # Package configuration
+└── .env.example         # Environment template
+```
+
+## Running Tests
+
+```bash
+# Run all tests
+pytest
+
+# Run with coverage
+pytest --cov=lab
+
+# Run specific test file
+pytest tests/test_indicators.py -v
+```
+
+Tests use mocked HTTP responses and do not require API keys.
+
+## TODO
+
+- [ ] FastAPI dashboard with live signals
+- [ ] Telegram notifications
+- [ ] WebSocket for real-time updates
+- [ ] Per-pool parameter optimization
+- [ ] Monte Carlo simulation
+- [ ] Multi-pool correlation analysis
+
+## License
+
+MIT
+
+## Acknowledgments
+
+- [Coingecko](https://www.coingecko.com/) for onchain DEX data
+- [GeckoTerminal](https://www.geckoterminal.com/) for pool analytics
+- [Jupiter](https://jup.ag/) for swap routing and quotes
+- Strategy rules based on the author's own trading methodology
