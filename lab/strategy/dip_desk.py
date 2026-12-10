@@ -25,6 +25,7 @@ CRITICAL: All zones and indicators are point-in-time:
 - Pivots require right_bars confirmation
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -122,6 +123,72 @@ class MultiTimeframeData:
             if missing:
                 raise ValueError(f"{name} data missing columns: {missing}")
         return True
+
+
+@dataclass(frozen=True)
+class ShortTrailState:
+    """Open short stop after replaying closed 15m bars."""
+
+    stop: float
+    best_r: float
+    trailing: bool
+
+
+def advance_short_trail(
+    state: ShortTrailState,
+    *,
+    entry: float,
+    risk: float,
+    high: float,
+    low: float,
+    trail_at_r: float = 1.0,
+    trail_gap_r: float = 1.0,
+) -> tuple[ShortTrailState, bool]:
+    """Apply one closed bar to an open Dip Desk short.
+
+    The current stop is tested before it can move. A bar that trades through
+    the stop exits there and does not trail on that same bar. After price has
+    reached ``trail_at_r``, the stop moves to ``entry - (best_r - trail_gap_r) * risk``
+    and only tightens.
+    """
+    if high >= state.stop:
+        return state, True
+
+    best_r = max(state.best_r, (entry - low) / risk)
+    stop = state.stop
+    trailing = state.trailing
+    if best_r >= trail_at_r:
+        new_stop = entry - (best_r - trail_gap_r) * risk
+        if new_stop < stop:
+            stop = new_stop
+            trailing = True
+    return ShortTrailState(stop, best_r, trailing), False
+
+
+def replay_short_trail(
+    bars: Iterable[tuple[float, float]],
+    *,
+    entry: float,
+    initial_stop: float,
+    risk: float,
+    trail_at_r: float = 1.0,
+    trail_gap_r: float = 1.0,
+) -> ShortTrailState:
+    """Replay post-entry ``(high, low)`` bars and return the stop still in force."""
+    state = ShortTrailState(initial_stop, 0.0, False)
+    for high, low in bars:
+        state, stopped = advance_short_trail(
+            state,
+            entry=entry,
+            risk=risk,
+            high=high,
+            low=low,
+            trail_at_r=trail_at_r,
+            trail_gap_r=trail_gap_r,
+        )
+        if stopped:
+            break
+    return state
 
 
 def _get_closed_htf_row(
@@ -683,27 +750,36 @@ class DipDeskShortStrategy(BaseStrategy):
                     trailing = False
                     continue
 
-                if stop_loss and high >= stop_loss:
-                    exit_reason = "trail_stop" if trailing else "stop_loss"
+                state = ShortTrailState(
+                    stop=float(stop_loss) if stop_loss is not None else float("inf"),
+                    best_r=best_r,
+                    trailing=trailing,
+                )
+                state, stopped = advance_short_trail(
+                    state,
+                    entry=entry_price,
+                    risk=risk_r,
+                    high=high,
+                    low=low,
+                    trail_at_r=self._params.trail_at_r,
+                    trail_gap_r=self._params.trail_gap_r,
+                )
+                if stopped:
                     signals.append(TradeSignal(
                         signal_type=SignalType.EXIT_SHORT,
                         timestamp=ts_close,
-                        price=Decimal(str(stop_loss)),
-                        exit_reason=exit_reason,
+                        price=Decimal(str(state.stop)),
+                        exit_reason="trail_stop" if state.trailing else "stop_loss",
                     ))
                     in_position = False
                     best_r = 0.0
                     trailing = False
                     continue
 
-                current_r = (entry_price - low) / risk_r
-                best_r = max(best_r, current_r)
-
-                if best_r >= self._params.trail_at_r:
-                    new_stop = entry_price - (best_r - self._params.trail_gap_r) * risk_r
-                    if stop_loss is None or new_stop < stop_loss:
-                        stop_loss = new_stop
-                        trailing = True
+                best_r = state.best_r
+                trailing = state.trailing
+                if state.stop != float("inf"):
+                    stop_loss = state.stop
 
             else:
                 h1_vals = h1_values[h1_idx]

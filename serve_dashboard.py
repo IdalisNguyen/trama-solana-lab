@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from lab.coingecko.client import CoingeckoClient
+from lab.strategy.dip_desk import replay_short_trail
 
 INTERVALS = {"5m", "15m", "1h", "4h", "1d"}
 HOST = "127.0.0.1"
@@ -192,23 +193,23 @@ async def _tickers(symbols: list[str]) -> list[dict]:
         payload = []
         for symbol in symbols:
             pool = _pool(symbol)
-            info = await client._request("GET", f"/onchain/networks/solana/pools/{pool['address']}")
+            info = await client.get_pool(pool["address"])
             hours = await client.get_pool_ohlcv(pool["address"], timeframe="hour", aggregate=1, limit=24)
-            attributes = info["data"]["attributes"]
+            attributes = info.attributes
             points = hours.to_datapoints()
-            change = (attributes.get("price_change_percentage") or {}).get("h24")
-            volume = (attributes.get("volume_usd") or {}).get("h24")
+            change = (attributes.price_change_percentage or {}).get("h24")
+            volume = (attributes.volume_usd or {}).get("h24")
             payload.append(
                 {
                     "symbol": symbol,
                     "label": pool["label"],
-                    "name": attributes.get("name") or pool["name"],
-                    "last": _number(attributes.get("base_token_price_usd")),
+                    "name": attributes.name or pool["name"],
+                    "last": _number(attributes.base_token_price_usd),
                     "changePct": _number(change),
                     "high": max((point.high for point in points), default=None),
                     "low": min((point.low for point in points), default=None),
                     "volume": _number(volume),
-                    "reserve": _number(attributes.get("reserve_in_usd")),
+                    "reserve": _number(attributes.reserve_in_usd),
                 }
             )
         return payload
@@ -242,25 +243,27 @@ def _bar_open_unix(close_time: datetime) -> int:
     return int(opened.replace(tzinfo=timezone.utc).timestamp())
 
 
-def _short_trail(frame, entry_time: datetime, entry: float, initial_stop: float, risk: float) -> tuple[float, bool, float]:
-    """Replay the R2 stop: move to breakeven after +1R, then trail 1R behind the best low."""
-    stop = initial_stop
-    best_r = 0.0
-    trailing = False
+def _bars_after_entry(frame, entry_time: datetime) -> list[tuple[float, float]]:
+    """15m highs and lows whose close is strictly after the entry timestamp."""
     entry_naive = entry_time.replace(tzinfo=None)
+    bars: list[tuple[float, float]] = []
     for row in frame.itertuples(index=False):
         close_time = row.timestamp.to_pydatetime().replace(tzinfo=None) + timedelta(minutes=15)
         if close_time <= entry_naive:
             continue
-        if row.high >= stop:
-            break
-        best_r = max(best_r, (entry - float(row.low)) / risk)
-        if best_r >= 1.0:
-            trailed = entry - (best_r - 1.0) * risk
-            if trailed < stop:
-                stop = trailed
-                trailing = True
-    return stop, trailing, best_r
+        bars.append((float(row.high), float(row.low)))
+    return bars
+
+
+def _short_trail(frame, entry_time: datetime, entry: float, initial_stop: float, risk: float) -> tuple[float, bool, float]:
+    """Replay the R2 stop with the same function the backtest uses."""
+    state = replay_short_trail(
+        _bars_after_entry(frame, entry_time),
+        entry=entry,
+        initial_stop=initial_stop,
+        risk=risk,
+    )
+    return state.stop, state.trailing, state.best_r
 
 
 def _open_trade(signals: list) -> tuple[object | None, object | None]:

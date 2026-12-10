@@ -6,6 +6,9 @@ from lab.strategy.dip_desk import (
     DipDeskParams,
     DipDeskShortStrategy,
     MultiTimeframeData,
+    ShortTrailState,
+    advance_short_trail,
+    replay_short_trail,
 )
 from lab.strategy.example import EMACrossStrategy
 
@@ -19,4 +22,7 @@ __all__ = [
     "DipDeskShortStrategy",
     "DipDeskParams",
     "MultiTimeframeData",
+    "ShortTrailState",
+    "advance_short_trail",
+    "replay_short_trail",
 ]

@@ -18,6 +18,7 @@ Trading & Financial Markets Track | Build window: 2026-12-01 to 2026-12-15
 - **Backtest Engine**: Long/short paper trading with per-side stats, fees, and slippage modeling
 - **Jupiter Quote Check**: Validate execution feasibility via Jupiter quote API (no transactions)
 - **PostgreSQL Storage**: Persistent storage for pools, candles, signals, and backtest results
+- **Dashboard**: Local chart for the cbBTC, WETH, and SOL pools with Dip Desk levels
 
 ## Quick Start
 
@@ -72,6 +73,19 @@ python -m lab signals generate --all --strategy dip_long
 # Check Jupiter quote for a token (pass --decimals for non-SOL tokens)
 python -m lab quote check <TOKEN_MINT> <CANDLE_PRICE> --amount 1000 --decimals 8
 ```
+
+### Dashboard
+
+The chart reads Solana pool candles from Coingecko and draws the open Dip Desk trade. It does not read the database and it does not place orders. Shorts stay paper-only.
+
+```bash
+source venv/bin/activate
+python serve_dashboard.py
+```
+
+Open http://127.0.0.1:8765
+
+The server listens on localhost only. It serves the chart and the read-only `/api/klines`, `/api/tickers`, and `/api/signal` routes. It does not serve the rest of the repository. `COINGECKO_API_KEY` in `.env` is required. The chart shows three pools: cbBTC/USDC, WETH/SOL (USD price), and the deepest SOL/USDC pool. A long shows entry, stop, and the 2R target. A short shows entry, the current trailing stop, and the +1R breakeven milestone.
 
 ## CLI Commands
 
@@ -215,6 +229,8 @@ trama-solana-lab/
 │   ├── api/             # FastAPI dashboard (TODO)
 │   └── notify/          # Telegram notifier (TODO)
 ├── tests/               # pytest tests
+├── serve_dashboard.py   # Local chart server (127.0.0.1:8765)
+├── dashboard.html       # Chart page
 ├── docker-compose.yml   # PostgreSQL setup
 ├── pyproject.toml       # Package configuration
 └── .env.example         # Environment template
@@ -231,13 +247,16 @@ pytest --cov=lab
 
 # Run specific test file
 pytest tests/test_indicators.py -v
+
+# Dashboard server plus the shared short-trail rule
+pytest tests/test_dashboard.py tests/test_short_trail.py -v
 ```
 
 Tests use mocked HTTP responses and do not require API keys.
 
 ## TODO
 
-- [ ] FastAPI dashboard with live signals
+- [ ] FastAPI service in front of the lab commands
 - [ ] Telegram notifications
 - [ ] WebSocket for real-time updates
 - [ ] Per-pool parameter optimization

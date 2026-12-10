@@ -75,6 +75,12 @@ class PoolData(BaseModel):
         return ""
 
 
+class PoolResponse(BaseModel):
+    """Response from GET /onchain/networks/{network}/pools/{address}."""
+
+    data: PoolData
+
+
 class IncludedToken(BaseModel):
     """Included token data from API response."""
 

@@ -105,3 +105,21 @@ class TestCoingeckoClient:
             elapsed = time.monotonic() - start
             
             assert elapsed >= 0.9, f"Rate limiter should delay ~1s, got {elapsed}s"
+
+
+@respx.mock
+async def test_get_pool(mock_megafilter_response: dict) -> None:
+    """The public pool snapshot must not depend on the private request helper."""
+    pool = mock_megafilter_response["data"][0]
+    address = pool["attributes"]["address"]
+    route = respx.get(
+        f"https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools/{address}"
+    ).mock(return_value=httpx.Response(200, json={"data": pool}))
+
+    async with CoingeckoClient(api_key="test_key") as client:
+        fetched = await client.get_pool(address)
+
+    assert route.called
+    assert fetched.attributes.name == "SOL / USDC"
+    assert fetched.attributes.base_token_price_usd == "150.00"
+    assert fetched.attributes.reserve_in_usd == "10000000.0"

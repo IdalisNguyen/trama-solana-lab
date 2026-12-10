@@ -18,7 +18,9 @@ from lab.coingecko.schemas import (
     MegafilterResponse,
     OHLCVDataPoint,
     OHLCVResponse,
+    PoolData,
     PoolOHLCV,
+    PoolResponse,
 )
 from lab.config import get_settings
 
@@ -330,6 +332,17 @@ class CoingeckoClient:
                 return False
 
         return True
+
+    async def get_pool(self, pool_address: str, network: str = "solana") -> PoolData:
+        """Fetch one pool snapshot.
+
+        GET /onchain/networks/{network}/pools/{pool_address}
+        """
+        data = await self._request(
+            "GET",
+            f"/onchain/networks/{network}/pools/{pool_address}",
+        )
+        return PoolResponse.model_validate(data).data
 
     async def get_pool_ohlcv(
         self,

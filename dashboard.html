@@ -8,33 +8,34 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
     <script src="https://unpkg.com/lightweight-charts@4.2.1/dist/lightweight-charts.standalone.production.js"></script>
     <style>
-        :root { color-scheme: dark; }
+        :root { color-scheme: light; }
+        body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
         #chart { height: 520px; }
-        .tf-btn.active { background: #2563eb; color: white; }
+        .tf-btn.active { background: #0369a1; color: white; border-color: #0369a1; }
         #pair-list::-webkit-scrollbar { width: 8px; }
-        #pair-list::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 999px; }
+        #pair-list::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
     </style>
 </head>
-<body class="bg-gray-900 text-gray-100 min-h-screen">
-    <header class="bg-gray-800 border-b border-gray-700 px-4 py-3">
+<body class="bg-slate-100 text-slate-900 min-h-screen">
+    <header class="bg-white border-b border-slate-200 px-4 py-3">
         <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-3">
-                <div class="w-10 h-10 bg-blue-600 rounded-lg flex items-center justify-center">
+                <div class="w-10 h-10 bg-sky-700 rounded-lg flex items-center justify-center text-white">
                     <i class="fas fa-chart-line"></i>
                 </div>
                 <div>
-                    <h1 class="text-xl font-bold">Trading Dashboard</h1>
-                    <p class="text-gray-400 text-sm">Solana on-chain · giờ Việt Nam (UTC+7)</p>
-                    <p class="text-gray-500 text-xs">Data powered by Coingecko API / On-chain data provided by GeckoTerminal</p>
+                    <h1 class="text-xl font-bold text-slate-900">Trading Dashboard</h1>
+                    <p class="text-slate-500 text-sm">Solana on-chain · giờ Việt Nam (UTC+7)</p>
+                    <p class="text-slate-400 text-xs">Data powered by Coingecko API / On-chain data provided by GeckoTerminal</p>
                 </div>
             </div>
             <div class="flex items-center gap-4">
                 <div class="relative">
-                    <input id="search" type="text" placeholder="Tìm cặp..." class="bg-gray-700 text-white px-4 py-2 rounded-lg w-56 focus:outline-none focus:ring-2 focus:ring-blue-500">
-                    <i class="fas fa-search absolute right-3 top-3 text-gray-400"></i>
+                    <input id="search" type="text" placeholder="Tìm cặp..." class="bg-white border border-slate-300 text-slate-900 px-4 py-2 rounded-lg w-56 focus:outline-none focus:ring-2 focus:ring-sky-600">
+                    <i class="fas fa-search absolute right-3 top-3 text-slate-400"></i>
                 </div>
                 <div class="flex items-center gap-2 text-sm">
-                    <span id="live-label" class="text-gray-400">Đang nối</span>
+                    <span id="live-label" class="text-slate-500">Đang nối</span>
                     <span id="live-dot" class="w-3 h-3 rounded-full bg-amber-400"></span>
                 </div>
             </div>
@@ -42,70 +43,70 @@
     </header>
 
     <main class="max-w-[1600px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-4 gap-4">
-        <aside class="lg:col-span-1 bg-gray-800 rounded-xl p-4">
+        <aside class="lg:col-span-1 bg-white border border-slate-200 rounded-xl p-4">
             <div class="flex items-center justify-between mb-3">
-                <h2 class="text-lg font-semibold">Cặp giao dịch</h2>
-                <span id="pair-count" class="bg-blue-900 text-blue-300 px-3 py-1 rounded-full text-sm">0</span>
+                <h2 class="text-lg font-semibold text-slate-900">Cặp giao dịch</h2>
+                <span id="pair-count" class="bg-sky-100 text-sky-800 px-3 py-1 rounded-full text-sm">0</span>
             </div>
             <div id="pair-list" class="space-y-2 max-h-[calc(100vh-9rem)] overflow-y-auto pr-1"></div>
         </aside>
 
         <section class="lg:col-span-3 space-y-4">
-            <div class="bg-gray-800 rounded-xl p-4">
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
                 <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
                     <div>
                         <h2 id="pair-title" class="text-2xl font-bold">cbBTC/USDC</h2>
-                        <p id="pair-name" class="text-gray-400 text-sm">Coinbase BTC</p>
+                        <p id="pair-name" class="text-slate-500 text-sm">Coinbase BTC</p>
                         <div class="flex flex-wrap items-end gap-4 mt-2">
                             <div>
-                                <span id="last-price" class="text-3xl font-semibold text-green-400">—</span>
-                                <span id="change" class="ml-2 text-sm text-gray-400">—</span>
+                                <span id="last-price" class="text-3xl font-semibold text-emerald-700">—</span>
+                                <span id="change" class="ml-2 text-sm text-slate-500">—</span>
                             </div>
-                            <div class="text-sm text-gray-400">
-                                <span>Cao 24h </span><span id="high" class="text-gray-200">—</span>
+                            <div class="text-sm text-slate-500">
+                                <span>Cao 24h </span><span id="high" class="text-slate-800">—</span>
                                 <span class="mx-2">|</span>
-                                <span>Thấp 24h </span><span id="low" class="text-gray-200">—</span>
+                                <span>Thấp 24h </span><span id="low" class="text-slate-800">—</span>
                             </div>
                         </div>
                     </div>
                     <div class="flex flex-col items-end gap-3">
                         <div class="flex gap-2 text-sm">
-                            <div class="bg-gray-900 rounded-lg px-3 py-2">
-                                <div class="text-gray-400">Thanh khoản</div>
-                                <div id="reserve" class="font-semibold">—</div>
+                            <div class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                                <div class="text-slate-500">Thanh khoản</div>
+                                <div id="reserve" class="font-semibold text-slate-900">—</div>
                             </div>
-                            <div class="bg-gray-900 rounded-lg px-3 py-2">
-                                <div class="text-gray-400">KL 24h</div>
-                                <div id="volume24" class="font-semibold">—</div>
+                            <div class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                                <div class="text-slate-500">KL 24h</div>
+                                <div id="volume24" class="font-semibold text-slate-900">—</div>
                             </div>
                         </div>
                         <div id="timeframes" class="flex flex-wrap gap-2"></div>
                     </div>
                 </div>
 
-                <div id="signal-box" class="mb-3 rounded-lg bg-gray-900 px-3 py-3 text-sm text-gray-300">
+                <div id="signal-box" class="mb-3 rounded-lg bg-slate-50 border border-slate-200 px-3 py-3 text-sm text-slate-700">
                     Đang tính Dip Desk...
                 </div>
 
-                <div class="flex flex-wrap gap-4 text-xs text-gray-300 mb-3">
-                    <span class="flex items-center gap-2"><i class="w-3 h-0.5 bg-amber-400 inline-block"></i> EMA 20 <b id="ema20" class="text-amber-300">—</b></span>
-                    <span class="flex items-center gap-2"><i class="w-3 h-0.5 bg-blue-400 inline-block"></i> EMA 50 <b id="ema50" class="text-blue-300">—</b></span>
-                    <span class="flex items-center gap-2"><i class="w-3 h-0.5 bg-purple-400 inline-block"></i> VWAP phiên <b id="vwap" class="text-purple-300">—</b></span>
-                    <span class="text-gray-500" id="hover-ohlc"></span>
+                <div class="flex flex-wrap gap-4 text-xs text-slate-600 mb-3">
+                    <span class="flex items-center gap-2"><i class="w-3 h-0.5 bg-amber-600 inline-block"></i> EMA 20 <b id="ema20" class="text-amber-700">—</b></span>
+                    <span class="flex items-center gap-2"><i class="w-3 h-0.5 bg-sky-700 inline-block"></i> EMA 50 <b id="ema50" class="text-sky-800">—</b></span>
+                    <span class="flex items-center gap-2"><i class="w-3 h-0.5 bg-violet-600 inline-block"></i> VWAP phiên <b id="vwap" class="text-violet-700">—</b></span>
+                    <span class="text-slate-500" id="hover-ohlc"></span>
                 </div>
 
-                <div id="chart-wrap" class="relative rounded-xl overflow-hidden border border-gray-700">
+                <div id="chart-wrap" class="relative rounded-xl overflow-hidden border border-slate-200 bg-white">
                     <div id="chart"></div>
-                    <div id="chart-status" class="absolute inset-0 hidden items-center justify-center bg-gray-900/80 text-gray-300"></div>
+                    <div id="chart-status" class="absolute inset-0 hidden items-center justify-center bg-white/85 text-slate-600"></div>
                 </div>
             </div>
 
-            <div class="bg-gray-800 rounded-xl p-4">
-                <h2 class="text-lg font-semibold mb-3">Nến gần nhất</h2>
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
+                <h2 class="text-lg font-semibold mb-3 text-slate-900">Nến gần nhất</h2>
                 <div class="overflow-x-auto">
                     <table class="w-full text-sm">
                         <thead>
-                            <tr class="text-gray-400 text-left border-b border-gray-700">
+                            <tr class="text-slate-500 text-left border-b border-slate-200">
                                 <th class="pb-2 pr-3">Thời gian</th>
                                 <th class="pb-2 pr-3 text-right">Mở</th>
                                 <th class="pb-2 pr-3 text-right">Cao</th>
@@ -284,11 +285,11 @@
         const chart = LightweightCharts.createChart(chartHost, {
             width: chartHost.clientWidth,
             height: 520,
-            layout: { background: { color: "#111827" }, textColor: "#d1d5db" },
-            grid: { vertLines: { color: "#1f2937" }, horzLines: { color: "#1f2937" } },
-            rightPriceScale: { borderColor: "#374151" },
+            layout: { background: { color: "#ffffff" }, textColor: "#334155" },
+            grid: { vertLines: { color: "#e2e8f0" }, horzLines: { color: "#e2e8f0" } },
+            rightPriceScale: { borderColor: "#cbd5e1" },
             timeScale: {
-                borderColor: "#374151",
+                borderColor: "#cbd5e1",
                 timeVisible: true,
                 secondsVisible: false,
                 rightOffset: 8,
@@ -298,12 +299,12 @@
             crosshair: { mode: LightweightCharts.CrosshairMode.Normal }
         });
         const candleSeries = chart.addCandlestickSeries({
-            upColor: "#10b981",
-            downColor: "#ef4444",
-            borderUpColor: "#10b981",
-            borderDownColor: "#ef4444",
-            wickUpColor: "#10b981",
-            wickDownColor: "#ef4444"
+            upColor: "#047857",
+            downColor: "#b91c1c",
+            borderUpColor: "#047857",
+            borderDownColor: "#b91c1c",
+            wickUpColor: "#047857",
+            wickDownColor: "#b91c1c"
         });
         const volumeSeries = chart.addHistogramSeries({
             priceFormat: { type: "volume" },
@@ -313,10 +314,141 @@
         });
         volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } });
         candleSeries.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.28 } });
-        const ema20Series = chart.addLineSeries({ color: "#f59e0b", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
-        const ema50Series = chart.addLineSeries({ color: "#60a5fa", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
-        const vwapSeries = chart.addLineSeries({ color: "#c084fc", lineWidth: 2, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
+        const ema20Series = chart.addLineSeries({ color: "#b45309", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+        const ema50Series = chart.addLineSeries({ color: "#0369a1", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+        const vwapSeries = chart.addLineSeries({ color: "#6d28d9", lineWidth: 2, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
         let signalLines = [];
+
+        class TradeZoneRenderer {
+            constructor() { this._box = null; }
+            set(box) { this._box = box; }
+            draw(target) {
+                const box = this._box;
+                if (!box || box.yEntry == null || box.yStop == null || box.yTarget == null) return;
+                target.useBitmapCoordinateSpace((scope) => {
+                    const ctx = scope.context;
+                    const hr = scope.horizontalPixelRatio;
+                    const vr = scope.verticalPixelRatio;
+                    const x1 = Math.round(box.x1 * hr);
+                    const x2 = Math.round(box.x2 * hr);
+                    const yEntry = Math.round(box.yEntry * vr);
+                    const yStop = Math.round(box.yStop * vr);
+                    const yTarget = Math.round(box.yTarget * vr);
+                    const left = Math.min(x1, x2);
+                    const width = Math.max(2, Math.abs(x2 - x1));
+                    const top = Math.min(yStop, yTarget, yEntry);
+                    const bottom = Math.max(yStop, yTarget, yEntry);
+
+                    ctx.fillStyle = "rgba(127, 29, 29, 0.38)";
+                    ctx.fillRect(left, Math.min(yEntry, yStop), width, Math.max(1, Math.abs(yStop - yEntry)));
+                    ctx.fillStyle = "rgba(15, 118, 110, 0.34)";
+                    ctx.fillRect(left, Math.min(yEntry, yTarget), width, Math.max(1, Math.abs(yTarget - yEntry)));
+
+                    ctx.strokeStyle = "rgba(15, 23, 42, 0.28)";
+                    ctx.lineWidth = Math.max(1, vr);
+                    ctx.strokeRect(left + 0.5, top + 0.5, width - 1, bottom - top - 1);
+                    ctx.beginPath();
+                    ctx.moveTo(left, yEntry);
+                    ctx.lineTo(left + width, yEntry);
+                    ctx.stroke();
+
+                    const font = (size) => `600 ${Math.round(size * vr)}px "Segoe UI", Helvetica, Arial, sans-serif`;
+                    ctx.textBaseline = "middle";
+                    ctx.textAlign = "left";
+                    ctx.font = font(12);
+                    const labelWidth = ctx.measureText(box.label).width;
+                    let labelX = left - Math.round(8 * hr) - labelWidth;
+                    if (labelX < Math.round(6 * hr)) labelX = left + Math.round(8 * hr);
+                    ctx.fillStyle = "#92400e";
+                    ctx.fillText(box.label, labelX, yEntry);
+
+                    ctx.font = font(11);
+                    const inside = Math.sign(yEntry - yStop) || 1;
+                    ctx.fillStyle = "#7f1d1d";
+                    ctx.fillText(box.stopLabel, left + Math.round(8 * hr), yStop + inside * Math.round(12 * vr));
+                    ctx.fillStyle = "#115e59";
+                    ctx.fillText(box.targetLabel, left + Math.round(8 * hr), yTarget - inside * Math.round(12 * vr));
+                });
+            }
+        }
+
+        class TradeZonePaneView {
+            constructor(source) {
+                this._source = source;
+                this._renderer = new TradeZoneRenderer();
+            }
+            update() {
+                const data = this._source._data;
+                const chartApi = this._source._chart;
+                const series = this._source._series;
+                if (!data || !chartApi || !series) {
+                    this._renderer.set(null);
+                    return;
+                }
+                const scale = chartApi.timeScale();
+                const x1 = scale.timeToCoordinate(data.time);
+                let x2 = scale.timeToCoordinate(data.time2);
+                if (x1 == null || x2 == null) {
+                    this._renderer.set(null);
+                    return;
+                }
+                if (x2 < x1 + 88) x2 = x1 + 150;
+                this._renderer.set({
+                    x1,
+                    x2,
+                    yEntry: series.priceToCoordinate(data.entry),
+                    yStop: series.priceToCoordinate(data.stop),
+                    yTarget: series.priceToCoordinate(data.target),
+                    label: data.label,
+                    stopLabel: data.stopLabel,
+                    targetLabel: data.targetLabel
+                });
+            }
+            renderer() { return this._renderer; }
+        }
+
+        class TradeZone {
+            constructor() {
+                this._data = null;
+                this._chart = null;
+                this._series = null;
+                this._requestUpdate = null;
+                this._view = new TradeZonePaneView(this);
+            }
+            attached(param) {
+                this._chart = param.chart;
+                this._series = param.series;
+                this._requestUpdate = param.requestUpdate;
+            }
+            detached() {
+                this._chart = null;
+                this._series = null;
+                this._requestUpdate = null;
+            }
+            setData(data) {
+                this._data = data;
+                if (this._requestUpdate) this._requestUpdate();
+            }
+            updateAllViews() { this._view.update(); }
+            paneViews() { return [this._view]; }
+        }
+
+        const tradeZone = new TradeZone();
+        candleSeries.attachPrimitive(tradeZone);
+
+        function tradeAutoscale(original) {
+            const info = original();
+            const zone = tradeZone._data;
+            if (!info || !info.priceRange || !zone) return info;
+            const prices = [zone.entry, zone.stop, zone.target].filter(Number.isFinite);
+            const minValue = Math.min(info.priceRange.minValue, ...prices);
+            const maxValue = Math.max(info.priceRange.maxValue, ...prices);
+            const pad = (maxValue - minValue) * 0.08;
+            info.priceRange.minValue = minValue - pad;
+            info.priceRange.maxValue = maxValue + pad;
+            return info;
+        }
+        candleSeries.applyOptions({ autoscaleInfoProvider: tradeAutoscale });
 
         new ResizeObserver(() => {
             chart.applyOptions({ width: chartHost.clientWidth, height: 520 });
@@ -330,7 +462,7 @@
             volumeSeries.setData(bars.map((bar) => ({
                 time: bar.time,
                 value: bar.volume,
-                color: bar.close >= bar.open ? "rgba(16,185,129,0.45)" : "rgba(239,68,68,0.45)"
+                color: bar.close >= bar.open ? "rgba(4,120,87,0.35)" : "rgba(185,28,28,0.35)"
             })));
             const closes = bars.map((bar) => bar.close);
             const ema20 = ema(closes, 20);
@@ -343,7 +475,7 @@
             const last = bars[bars.length - 1];
             if (last) {
                 els.last.textContent = formatPrice(last.close);
-                els.last.className = "text-3xl font-semibold " + (last.close >= last.open ? "text-green-400" : "text-red-400");
+                els.last.className = "text-3xl font-semibold " + (last.close >= last.open ? "text-emerald-700" : "text-red-700");
                 els.ema20.textContent = formatPrice(ema20[ema20.length - 1]);
                 els.ema50.textContent = formatPrice(ema50[ema50.length - 1]);
                 els.vwap.textContent = formatPrice(vwap[vwap.length - 1]);
@@ -356,6 +488,7 @@
             for (const line of signalLines) candleSeries.removePriceLine(line);
             signalLines = [];
             candleSeries.setMarkers([]);
+            tradeZone.setData(null);
         }
 
         function snapBarTime(barTime) {
@@ -374,15 +507,15 @@
             const long = signal.side === "long";
             const levels = long
                 ? [
-                    { price: signal.entry, color: "#e5e7eb", title: "Entry", style: 0 },
-                    { price: signal.stopLoss, color: "#ef4444", title: "SL", style: 2 },
-                    { price: signal.tp, color: "#10b981", title: "TP 2R", style: 0 }
+                    { price: signal.entry, color: "#0f172a", title: "Entry", style: 0 },
+                    { price: signal.stopLoss, color: "#b91c1c", title: "SL", style: 2 },
+                    { price: signal.tp, color: "#047857", title: "TP 2R", style: 0 }
                 ]
                 : [
-                    { price: signal.entry, color: "#e5e7eb", title: "Entry", style: 0 },
-                    { price: signal.plus1r, color: "#fbbf24", title: "+1R", style: 2 },
-                    { price: signal.stopLoss, color: "#ef4444", title: signal.trailing ? "Trail" : "SL", style: signal.trailing ? 0 : 2 },
-                    { price: signal.breakeven, color: "#93c5fd", title: "Hòa vốn", style: 2 }
+                    { price: signal.entry, color: "#0f172a", title: "Entry", style: 0 },
+                    { price: signal.plus1r, color: "#b45309", title: "+1R", style: 2 },
+                    { price: signal.stopLoss, color: "#b91c1c", title: signal.trailing ? "Trail" : "SL", style: signal.trailing ? 0 : 2 },
+                    { price: signal.breakeven, color: "#0369a1", title: "Hòa vốn", style: 2 }
                 ];
             for (const level of levels) {
                 if (!Number.isFinite(level.price)) continue;
@@ -396,14 +529,34 @@
                 }));
             }
             const markerTime = snapBarTime(signal.barTime);
-            if (markerTime != null) {
+            const lastBar = state.bars[state.bars.length - 1];
+            const target = long ? signal.tp : signal.plus1r;
+            if (markerTime != null && lastBar && Number.isFinite(target) && Number.isFinite(signal.stopLoss)) {
                 candleSeries.setMarkers([{
                     time: markerTime,
                     position: long ? "belowBar" : "aboveBar",
-                    color: long ? "#10b981" : "#ef4444",
+                    color: long ? "#047857" : "#b91c1c",
                     shape: long ? "arrowUp" : "arrowDown",
                     text: "ENTRY"
                 }]);
+                tradeZone.setData({
+                    time: markerTime,
+                    time2: lastBar.time,
+                    entry: signal.entry,
+                    stop: signal.stopLoss,
+                    target,
+                    label: "Entry",
+                    stopLabel: "SL",
+                    targetLabel: long ? "TP" : "+1R"
+                });
+                candleSeries.applyOptions({ autoscaleInfoProvider: tradeAutoscale });
+                const frameKey = state.symbol + "|" + state.interval + "|" + signal.entryTime;
+                if (state.tradeFrame !== frameKey) {
+                    const index = state.bars.findIndex((bar) => bar.time === markerTime);
+                    const from = Math.max(0, (index < 0 ? state.bars.length - 1 : index) - 36);
+                    chart.timeScale().setVisibleLogicalRange({ from, to: state.bars.length + 5 });
+                    state.tradeFrame = frameKey;
+                }
             }
         }
 
@@ -419,7 +572,7 @@
                 title.textContent = "Dip Desk · không có lệnh đang mở";
                 els.signal.appendChild(title);
                 const detail = document.createElement("div");
-                detail.className = "text-gray-400";
+                detail.className = "text-slate-500";
                 detail.textContent = signal.lastExitTime
                     ? `Lệnh gần nhất đã thoát (${signal.lastExitReason || "exit"}) lúc ${formatStamp(Date.parse(signal.lastExitTime) / 1000)}`
                     : "Chưa có tín hiệu trong cửa sổ nến vừa tính.";
@@ -433,22 +586,22 @@
             grid.className = "grid grid-cols-2 sm:grid-cols-5 gap-2";
             const chips = long
                 ? [
-                    ["Entry", signal.entry, "text-gray-100"],
-                    ["SL", signal.stopLoss, "text-red-400"],
-                    ["TP · 2R", signal.tp, "text-emerald-400"]
+                    ["Entry", signal.entry, "text-slate-900"],
+                    ["SL", signal.stopLoss, "text-red-700"],
+                    ["TP · 2R", signal.tp, "text-emerald-700"]
                 ]
                 : [
-                    ["Entry", signal.entry, "text-gray-100"],
-                    ["SL ban đầu", signal.initialStop, "text-red-300"],
-                    [signal.trailing ? "Trail" : "Stop hiện tại", signal.stopLoss, "text-red-400"],
-                    ["Mốc +1R", signal.plus1r, "text-amber-300"],
-                    ["Hòa vốn", signal.breakeven, "text-blue-300"]
+                    ["Entry", signal.entry, "text-slate-900"],
+                    ["SL ban đầu", signal.initialStop, "text-red-700"],
+                    [signal.trailing ? "Trail" : "Stop hiện tại", signal.stopLoss, "text-red-800"],
+                    ["Mốc +1R", signal.plus1r, "text-amber-800"],
+                    ["Hòa vốn", signal.breakeven, "text-sky-800"]
                 ];
             for (const [label, value, color] of chips) {
                 const chip = document.createElement("div");
-                chip.className = "bg-gray-800 rounded-lg px-2 py-1";
+                chip.className = "bg-white border border-slate-200 rounded-lg px-2 py-1";
                 const name = document.createElement("div");
-                name.className = "text-xs text-gray-400";
+                name.className = "text-xs text-slate-500";
                 name.textContent = label;
                 const price = document.createElement("div");
                 price.className = "font-semibold " + color;
@@ -458,7 +611,7 @@
             }
             els.signal.appendChild(grid);
             const note = document.createElement("div");
-            note.className = "text-xs text-gray-500 mt-2";
+            note.className = "text-xs text-slate-500 mt-2";
             note.textContent = long
                 ? `Vào lúc ${formatStamp(Date.parse(signal.entryTime) / 1000)}. Long chốt đúng một mức, bằng 2R.`
                 : `Vào lúc ${formatStamp(Date.parse(signal.entryTime) / 1000)}. Short không có TP cố định. Chạm +1R thì dời stop về hòa vốn, sau đó trailing cách 1R, giữ tối đa 5 ngày.`;
@@ -486,7 +639,7 @@
             els.rows.replaceChildren();
             for (const bar of recent) {
                 const tr = document.createElement("tr");
-                tr.className = "border-b border-gray-700/70";
+                tr.className = "border-b border-slate-100";
                 const up = bar.close >= bar.open;
                 const cells = [
                     formatStamp(bar.time),
@@ -499,8 +652,8 @@
                 cells.forEach((text, index) => {
                     const td = document.createElement("td");
                     td.textContent = text;
-                    td.className = "py-2 pr-3 " + (index === 0 ? "text-gray-300" : "text-right");
-                    if (index === 4) td.classList.add(up ? "text-green-400" : "text-red-400");
+                    td.className = "py-2 pr-3 " + (index === 0 ? "text-slate-600" : "text-right text-slate-800");
+                    if (index === 4) td.classList.add(up ? "text-emerald-700" : "text-red-700");
                     tr.appendChild(td);
                 });
                 els.rows.appendChild(tr);
@@ -514,7 +667,7 @@
             els.name.textContent = meta ? meta.name : "";
             if (!quote) return;
             els.change.textContent = (quote.changePct >= 0 ? "+" : "") + quote.changePct.toFixed(2) + "%";
-            els.change.className = "ml-2 text-sm " + (quote.changePct >= 0 ? "text-green-400" : "text-red-400");
+            els.change.className = "ml-2 text-sm " + (quote.changePct >= 0 ? "text-emerald-700" : "text-red-700");
             els.high.textContent = formatPrice(quote.high);
             els.low.textContent = formatPrice(quote.low);
             els.reserve.textContent = formatVol(quote.reserve);
@@ -535,25 +688,25 @@
                 button.dataset.symbol = pair.symbol;
                 const selected = pair.symbol === state.symbol;
                 const up = quote ? quote.changePct >= 0 : true;
-                button.className = "w-full flex items-center justify-between p-3 rounded-lg text-left transition-colors border-l-4 "
-                    + (selected ? "bg-gray-700 border-blue-500" : "bg-gray-900/40 border-gray-600 hover:bg-gray-700");
+                button.className = "w-full flex items-center justify-between gap-3 p-3 rounded-lg text-left transition-colors border-l-4 "
+                    + (selected ? "bg-sky-50 border-sky-700" : "bg-white border-slate-200 hover:bg-slate-50");
                 const left = document.createElement("div");
                 const title = document.createElement("div");
                 title.className = "font-semibold";
                 title.textContent = pair.label;
                 const sub = document.createElement("div");
-                sub.className = "text-xs text-gray-400";
+                sub.className = "text-xs text-slate-500";
                 sub.textContent = pair.name;
                 left.append(title, sub);
                 const right = document.createElement("div");
-                right.className = "text-right";
+                right.className = "text-right shrink-0";
                 const price = document.createElement("div");
                 price.dataset.price = pair.symbol;
                 price.className = "font-medium";
                 price.textContent = quote ? formatPrice(quote.last) : "—";
                 const change = document.createElement("div");
                 change.dataset.change = pair.symbol;
-                change.className = "text-xs " + (up ? "text-green-400" : "text-red-400");
+                change.className = "text-xs " + (up ? "text-emerald-700" : "text-red-700");
                 change.textContent = quote ? (quote.changePct >= 0 ? "+" : "") + quote.changePct.toFixed(2) + "%" : "";
                 right.append(price, change);
                 button.append(left, right);
@@ -571,7 +724,7 @@
                 if (price) price.textContent = formatPrice(quote.last);
                 if (change) {
                     change.textContent = (quote.changePct >= 0 ? "+" : "") + quote.changePct.toFixed(2) + "%";
-                    change.className = "text-xs " + (quote.changePct >= 0 ? "text-green-400" : "text-red-400");
+                    change.className = "text-xs " + (quote.changePct >= 0 ? "text-emerald-700" : "text-red-700");
                 }
             }
         }
@@ -642,7 +795,7 @@
             button.type = "button";
             button.dataset.interval = frame.id;
             button.textContent = frame.label;
-            button.className = "tf-btn bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded-lg text-sm "
+            button.className = "tf-btn bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 px-3 py-1 rounded-lg text-sm "
                 + (frame.id === state.interval ? "active" : "");
             button.addEventListener("click", () => chooseInterval(frame.id));
             els.timeframes.appendChild(button);
