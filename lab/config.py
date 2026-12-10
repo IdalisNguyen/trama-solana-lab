@@ -61,6 +61,10 @@ class Settings(BaseSettings):
         default=100_000.0,
         description="Minimum pool liquidity in USD",
     )
+    universe_max_liquidity_usd: float = Field(
+        default=500_000_000.0,
+        description="Maximum pool liquidity in USD (filters bogus reserves)",
+    )
     universe_min_volume_24h_usd: float = Field(
         default=50_000.0,
         description="Minimum 24h volume in USD",

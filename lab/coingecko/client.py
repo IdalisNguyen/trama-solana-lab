@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import time
+import unicodedata
 from typing import Any
 
 import httpx
@@ -22,6 +23,22 @@ from lab.coingecko.schemas import (
 from lab.config import get_settings
 
 logger = logging.getLogger(__name__)
+
+STABLE_SYMBOLS = {
+    "USDC", "USDT", "DAI", "BUSD", "TUSD", "USDP", "FRAX", "LUSD", "SUSD",
+    "GUSD", "PYUSD", "USDG", "USD1", "JUPUSD", "CASH", "SYRUPUSDC",
+    "USDS", "USD*", "FDUSD", "USDE", "SUSDE", "EURC", "EURT", "UXD",
+    "USDH", "PAI", "HUSD", "OUSD", "MIM", "DOLA", "CRVUSD", "GHO",
+    "AUSD", "USDY", "USDZ", "SLUSD", "92C",
+}
+
+STABLE_MINTS = {
+    "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",  # USDC
+    "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",  # USDT
+    "USDSwr9ApdHk5bvJKMjzff41FfuX8bSxdKcR81vJFCK",   # USDS
+    "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",  # PYUSD
+    "A1KLoBrKBde8Ty9qtNQUtq3C2ortoC3u7twggz7sZu1",   # USDG
+}
 
 
 class RateLimiter:
@@ -104,6 +121,7 @@ class CoingeckoClient:
         self,
         networks: str = "solana",
         reserve_usd_min: float | None = None,
+        reserve_usd_max: float | None = None,
         h24_volume_usd_min: float | None = None,
         page: int = 1,
         sort: str = "h24_volume_usd_desc",
@@ -132,6 +150,11 @@ class CoingeckoClient:
         elif settings.universe_min_liquidity_usd > 0:
             params["reserve_in_usd_min"] = settings.universe_min_liquidity_usd
 
+        if reserve_usd_max is not None:
+            params["reserve_in_usd_max"] = reserve_usd_max
+        elif settings.universe_max_liquidity_usd > 0:
+            params["reserve_in_usd_max"] = settings.universe_max_liquidity_usd
+
         if h24_volume_usd_min is not None:
             params["h24_volume_usd_min"] = h24_volume_usd_min
         elif settings.universe_min_volume_24h_usd > 0:
@@ -144,6 +167,7 @@ class CoingeckoClient:
         self,
         networks: str = "solana",
         reserve_usd_min: float | None = None,
+        reserve_usd_max: float | None = None,
         h24_volume_usd_min: float | None = None,
         max_pools: int = 100,
         sort: str = "h24_volume_usd_desc",
@@ -156,6 +180,7 @@ class CoingeckoClient:
         Args:
             networks: Network to filter (default: solana)
             reserve_usd_min: Minimum reserve in USD
+            reserve_usd_max: Maximum reserve in USD (filters junk)
             h24_volume_usd_min: Minimum 24h volume in USD
             max_pools: Maximum pools to return
             sort: Sort order
@@ -165,6 +190,13 @@ class CoingeckoClient:
         Returns:
             Combined MegafilterResponse from all pages
         """
+        settings = get_settings()
+        max_reserve = (
+            reserve_usd_max
+            if reserve_usd_max is not None
+            else settings.universe_max_liquidity_usd
+        )
+
         all_pools = []
         all_included = []
         page = 1
@@ -174,6 +206,7 @@ class CoingeckoClient:
             response = await self.get_megafilter(
                 networks=networks,
                 reserve_usd_min=reserve_usd_min,
+                reserve_usd_max=reserve_usd_max,
                 h24_volume_usd_min=h24_volume_usd_min,
                 page=page,
                 sort=sort,
@@ -184,10 +217,13 @@ class CoingeckoClient:
                 break
 
             for pool in response.data:
-                if exclude_stable_stable:
-                    name = pool.attributes.name.upper()
-                    if self._is_stable_stable(name):
-                        continue
+                if not self._is_tradable_pool(
+                    pool,
+                    response,
+                    exclude_stable_stable=exclude_stable_stable,
+                    reserve_usd_max=max_reserve,
+                ):
+                    continue
 
                 all_pools.append(pool)
 
@@ -204,12 +240,96 @@ class CoingeckoClient:
 
         return MegafilterResponse(data=all_pools[:max_pools], included=all_included)
 
+    @staticmethod
+    def normalize_symbol(text: str) -> str:
+        """NFKC-normalize and strip confusable look-alikes for symbol matching."""
+        normalized = unicodedata.normalize("NFKC", text)
+        cleaned = "".join(
+            ch for ch in normalized
+            if unicodedata.category(ch)[0] != "C"
+        )
+        return cleaned.upper().strip()
+
+    def _is_stable_symbol(self, symbol: str) -> bool:
+        """Check if a symbol looks like a stablecoin."""
+        sym = self.normalize_symbol(symbol)
+        if sym in STABLE_SYMBOLS:
+            return True
+        if sym.startswith("SYRUP") and "USD" in sym:
+            return True
+        if sym.startswith("USD") and len(sym) <= 6:
+            return True
+        return False
+
     def _is_stable_stable(self, name: str) -> bool:
-        """Check if pool is stable-stable pair."""
-        stables = {"USDC", "USDT", "DAI", "BUSD", "TUSD", "USDP", "FRAX", "LUSD", "SUSD", "GUSD", "PYUSD"}
-        parts = name.replace("/", " ").replace("-", " ").split()
-        stable_count = sum(1 for p in parts if p in stables)
+        """Check if pool is stable-stable pair by name (Unicode-normalized)."""
+        normalized = self.normalize_symbol(name)
+        parts = [p for p in normalized.replace("/", " ").replace("-", " ").split() if p]
+        if len(parts) >= 2 and parts[0] == parts[1]:
+            # Identical pair names (incl. Unicode look-alike USDT/USDT fakes)
+            return True
+        stable_count = sum(1 for p in parts if self._is_stable_symbol(p))
         return stable_count >= 2
+
+    def _is_tradable_pool(
+        self,
+        pool: Any,
+        response: MegafilterResponse,
+        exclude_stable_stable: bool = True,
+        reserve_usd_max: float | None = None,
+    ) -> bool:
+        """Apply local sanity filters for junk / stable-stable pools."""
+        attrs = pool.attributes
+
+        if attrs.reserve_in_usd:
+            try:
+                reserve = float(attrs.reserve_in_usd)
+            except (TypeError, ValueError):
+                reserve = None
+            if reserve is not None and reserve_usd_max and reserve > reserve_usd_max:
+                logger.info(
+                    "Skipping pool %s: reserve $%.0f exceeds max $%.0f",
+                    attrs.name, reserve, reserve_usd_max,
+                )
+                return False
+
+        if exclude_stable_stable and self._is_stable_stable(attrs.name):
+            logger.info("Skipping stable-stable pool: %s", attrs.name)
+            return False
+
+        if exclude_stable_stable and pool.relationships:
+            base_id = ""
+            quote_id = ""
+            if pool.relationships.base_token:
+                base_id = pool.relationships.base_token.get("data", {}).get("id", "")
+            if pool.relationships.quote_token:
+                quote_id = pool.relationships.quote_token.get("data", {}).get("id", "")
+
+            base_info = response.get_token_info(base_id) if base_id else None
+            quote_info = response.get_token_info(quote_id) if quote_id else None
+
+            base_sym = ""
+            quote_sym = ""
+            base_addr = ""
+            quote_addr = ""
+            if base_info:
+                base_sym = base_info.attributes.get("symbol", "")
+                base_addr = base_info.attributes.get("address", "")
+            if quote_info:
+                quote_sym = quote_info.attributes.get("symbol", "")
+                quote_addr = quote_info.attributes.get("address", "")
+
+            if (
+                (self._is_stable_symbol(base_sym) and self._is_stable_symbol(quote_sym))
+                or (base_addr in STABLE_MINTS and quote_addr in STABLE_MINTS)
+            ):
+                logger.info(
+                    "Skipping stable-stable by token meta: %s/%s",
+                    base_sym, quote_sym,
+                )
+                return False
+
+        return True
 
     async def get_pool_ohlcv(
         self,

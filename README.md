@@ -69,8 +69,8 @@ python -m lab backtest run --all --strategy ema_cross --save
 # Generate signals with Dip Desk Long strategy
 python -m lab signals generate --all --strategy dip_long
 
-# Check Jupiter quote for a token
-python -m lab quote get <TOKEN_MINT> --amount 1000
+# Check Jupiter quote for a token (pass --decimals for non-SOL tokens)
+python -m lab quote check <TOKEN_MINT> <CANDLE_PRICE> --amount 1000 --decimals 8
 ```
 
 ## CLI Commands
@@ -147,7 +147,7 @@ This project uses the Coingecko Pro API (Analyst plan required) for:
    - Retrieve pool metadata including DEX, tokens, fees
 
 2. **OHLCV Data** (`GET /onchain/networks/solana/pools/{address}/ohlcv/{timeframe}`)
-   - 15-minute candles: `minute?aggregate=15` (92 bars per page, paginated)
+   - 15-minute candles: `minute?aggregate=15` (1000 bars per page, paginated)
    - 1-hour candles: `hour?aggregate=1`
    - 4-hour candles: `hour?aggregate=4`
    - Daily candles: `day` (UTC aligned)

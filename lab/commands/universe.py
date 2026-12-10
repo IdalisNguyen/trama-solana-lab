@@ -34,6 +34,7 @@ async def _fetch_universe(
         response = await client.get_megafilter_all_pages(
             networks="solana",
             reserve_usd_min=min_liquidity or settings.universe_min_liquidity_usd,
+            reserve_usd_max=settings.universe_max_liquidity_usd,
             h24_volume_usd_min=min_volume or settings.universe_min_volume_24h_usd,
             max_pools=top_n,
             sort="h24_volume_usd_desc",

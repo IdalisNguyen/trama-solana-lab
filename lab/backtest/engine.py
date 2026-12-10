@@ -10,7 +10,7 @@ Paper backtest supporting both long and short positions with:
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import pandas as pd
@@ -296,9 +296,11 @@ class BacktestEngine:
         signal_idx = 0
 
         for _, row in df.iterrows():
-            ts = row["timestamp"]
-            if isinstance(ts, pd.Timestamp):
-                ts = ts.to_pydatetime()
+            ts_open = row["timestamp"]
+            if isinstance(ts_open, pd.Timestamp):
+                ts_open = ts_open.to_pydatetime()
+
+            ts_close = ts_open + timedelta(minutes=15)
 
             current_price = float(row["close"])
 
@@ -319,10 +321,10 @@ class BacktestEngine:
                 unrealized = (short_position_no_cost["entry_price"] - current_price) * short_position_no_cost["tokens"]
                 mtm_equity_no_cost = capital_no_cost + unrealized
 
-            equity_history.append((ts, mtm_equity))
-            equity_history_no_cost.append((ts, mtm_equity_no_cost))
+            equity_history.append((ts_open, mtm_equity))
+            equity_history_no_cost.append((ts_open, mtm_equity_no_cost))
 
-            while signal_idx < len(signals) and signals[signal_idx].timestamp <= ts:
+            while signal_idx < len(signals) and signals[signal_idx].timestamp <= ts_close:
                 signal = signals[signal_idx]
                 signal_idx += 1
                 price = float(signal.price)

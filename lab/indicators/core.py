@@ -186,7 +186,7 @@ def higher_low(
     right_bars: int = 2,
 ) -> pd.Series:
     """
-    Detect higher low pattern.
+    Detect higher low pattern (vectorized O(n) implementation).
 
     True when:
     - At least 2 CONFIRMED pivot lows exist up to this bar
@@ -204,25 +204,31 @@ def higher_low(
     Returns:
         Boolean series
     """
-    result = pd.Series(False, index=close.index)
+    n = len(close)
+    result = np.zeros(n, dtype=bool)
 
-    pivot_indices = pivot_lows.dropna().index.tolist()
-    index_list = close.index.tolist()
+    pivot_idx = np.flatnonzero(~np.isnan(pivot_lows.values))
 
-    for i, idx in enumerate(index_list):
-        confirmed_pivots = [
-            p for p in pivot_indices
-            if index_list.index(p) <= i - right_bars
-        ]
+    if len(pivot_idx) < 2:
+        return pd.Series(result, index=close.index)
 
-        if len(confirmed_pivots) >= 2:
-            latest_pivot = pivot_lows.loc[confirmed_pivots[-1]]
-            prev_pivot = pivot_lows.loc[confirmed_pivots[-2]]
+    confirmed_count = np.searchsorted(
+        pivot_idx, np.arange(n) - right_bars, side="right"
+    )
 
-            if latest_pivot > prev_pivot and close.loc[idx] > latest_pivot:
-                result.loc[idx] = True
+    has_two = confirmed_count >= 2
 
-    return result
+    last_idx = np.clip(confirmed_count - 1, 0, len(pivot_idx) - 1)
+    prev_idx = np.clip(confirmed_count - 2, 0, len(pivot_idx) - 1)
+
+    pivot_values = pivot_lows.values
+    last_val = np.where(has_two, pivot_values[pivot_idx[last_idx]], np.nan)
+    prev_val = np.where(has_two, pivot_values[pivot_idx[prev_idx]], np.nan)
+
+    close_vals = close.values
+    result = has_two & (last_val > prev_val) & (close_vals > last_val)
+
+    return pd.Series(result, index=close.index)
 
 
 def lower_high(
@@ -231,7 +237,7 @@ def lower_high(
     right_bars: int = 2,
 ) -> pd.Series:
     """
-    Detect lower high pattern.
+    Detect lower high pattern (vectorized O(n) implementation).
 
     True when:
     - At least 2 CONFIRMED pivot highs exist up to this bar
@@ -249,25 +255,31 @@ def lower_high(
     Returns:
         Boolean series
     """
-    result = pd.Series(False, index=close.index)
+    n = len(close)
+    result = np.zeros(n, dtype=bool)
 
-    pivot_indices = pivot_highs.dropna().index.tolist()
-    index_list = close.index.tolist()
+    pivot_idx = np.flatnonzero(~np.isnan(pivot_highs.values))
 
-    for i, idx in enumerate(index_list):
-        confirmed_pivots = [
-            p for p in pivot_indices
-            if index_list.index(p) <= i - right_bars
-        ]
+    if len(pivot_idx) < 2:
+        return pd.Series(result, index=close.index)
 
-        if len(confirmed_pivots) >= 2:
-            latest_pivot = pivot_highs.loc[confirmed_pivots[-1]]
-            prev_pivot = pivot_highs.loc[confirmed_pivots[-2]]
+    confirmed_count = np.searchsorted(
+        pivot_idx, np.arange(n) - right_bars, side="right"
+    )
 
-            if latest_pivot < prev_pivot and close.loc[idx] < latest_pivot:
-                result.loc[idx] = True
+    has_two = confirmed_count >= 2
 
-    return result
+    last_idx = np.clip(confirmed_count - 1, 0, len(pivot_idx) - 1)
+    prev_idx = np.clip(confirmed_count - 2, 0, len(pivot_idx) - 1)
+
+    pivot_values = pivot_highs.values
+    last_val = np.where(has_two, pivot_values[pivot_idx[last_idx]], np.nan)
+    prev_val = np.where(has_two, pivot_values[pivot_idx[prev_idx]], np.nan)
+
+    close_vals = close.values
+    result = has_two & (last_val < prev_val) & (close_vals < last_val)
+
+    return pd.Series(result, index=close.index)
 
 
 def vwap_reclaim(

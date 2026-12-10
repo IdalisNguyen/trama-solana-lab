@@ -30,6 +30,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from lab.indicators import (
@@ -151,6 +152,47 @@ def _get_closed_htf_row(
         return None
 
     return closed_df.iloc[-1]
+
+
+class HTFIndexer:
+    """
+    Precomputed mapping from 15m bar index to closed HTF bar index.
+
+    Avoids O(n*m) filtering by using numpy searchsorted once at init.
+    """
+
+    def __init__(
+        self,
+        ts_15m: np.ndarray,
+        ts_htf: np.ndarray,
+        tf_hours: int,
+    ):
+        """
+        Build index mapping.
+
+        Args:
+            ts_15m: 15m timestamp array (numpy datetime64)
+            ts_htf: HTF timestamp array (numpy datetime64)
+            tf_hours: HTF bar duration in hours
+        """
+        self.tf_hours = tf_hours
+        self.htf_len = len(ts_htf)
+
+        if self.htf_len == 0:
+            self.htf_idx_for_15m = np.full(len(ts_15m), -1, dtype=np.int64)
+            return
+
+        htf_close_times = ts_htf + np.timedelta64(tf_hours, "h")
+
+        self.htf_idx_for_15m = (
+            np.searchsorted(htf_close_times, ts_15m, side="right") - 1
+        )
+
+        self.htf_idx_for_15m = np.clip(self.htf_idx_for_15m, -1, self.htf_len - 1)
+
+    def get_idx(self, i_15m: int) -> int:
+        """Get HTF bar index for 15m bar index. Returns -1 if no closed bar."""
+        return int(self.htf_idx_for_15m[i_15m])
 
 
 class DipDeskLongStrategy(BaseStrategy):
@@ -289,24 +331,36 @@ class DipDeskLongStrategy(BaseStrategy):
         stop_loss: float | None = None
         take_profit: float | None = None
 
+        ts_15m_arr = df_15m["timestamp"].values
+        ts_15m_close = ts_15m_arr + np.timedelta64(15, "m")
+
+        h1_indexer = HTFIndexer(ts_15m_close, df_1h["timestamp"].values, 1)
+
+        close_arr = df_15m["close"].values.astype(float)
+        low_arr = df_15m["low"].values.astype(float)
+        high_arr = df_15m["high"].values.astype(float)
+        open_arr = df_15m["open"].values.astype(float)
+        higher_low_arr = df_15m["higher_low"].values if "higher_low" in df_15m else np.zeros(len(df_15m), dtype=bool)
+
+        h1_values = df_1h[["hi7", "lo7", "vwap24", "atr14", "move_24h"]].values
+
         for i in range(self._params.touch_window_bars + 1, len(df_15m)):
-            row = df_15m.iloc[i]
-            ts_open = row["timestamp"]
-            if isinstance(ts_open, pd.Timestamp):
-                ts_open = ts_open.to_pydatetime()
+            ts_open = ts_15m_arr[i]
+            if isinstance(ts_open, np.datetime64):
+                ts_close = pd.Timestamp(ts_open).to_pydatetime() + timedelta(minutes=15)
+            else:
+                ts_close = ts_open + timedelta(minutes=15)
 
-            ts_close = ts_open + timedelta(minutes=15)
-
-            close = float(row["close"])
-            low = float(row["low"])
-            high = float(row["high"])
-            open_price = float(row["open"])
+            close = close_arr[i]
+            low = low_arr[i]
+            high = high_arr[i]
+            open_price = open_arr[i]
 
             is_bullish = close > open_price
             is_bearish = close < open_price
 
-            h1_row = _get_closed_htf_row(df_1h, ts_close, 1)
-            if h1_row is None:
+            h1_idx = h1_indexer.get_idx(i)
+            if h1_idx < 0:
                 continue
 
             if in_position:
@@ -341,26 +395,22 @@ class DipDeskLongStrategy(BaseStrategy):
                     continue
 
             else:
-                hi7 = h1_row["hi7"]
-                lo7 = h1_row["lo7"]
-                vwap24 = h1_row["vwap24"]
-                atr14 = h1_row["atr14"]
-                mv24 = h1_row["move_24h"]
+                h1_vals = h1_values[h1_idx]
+                hi7, lo7, vwap24, atr14, mv24 = h1_vals
 
-                if any(pd.isna([hi7, lo7, vwap24, atr14])):
+                if np.isnan(hi7) or np.isnan(lo7) or np.isnan(vwap24) or np.isnan(atr14):
                     continue
 
                 below_pct = (hi7 - close) / hi7 * 100
 
                 r1_dip = self._params.dip_band_min_pct <= below_pct <= self._params.dip_band_max_pct
 
-                vwap_reclaim_15m = self._check_vwap_reclaim(df_15m, i, vwap24)
-                higher_low_15m = row["higher_low"] if "higher_low" in row else False
+                vwap_reclaim_15m = self._check_vwap_reclaim_fast(close_arr, i, vwap24)
+                higher_low_15m = higher_low_arr[i]
                 r2_trigger = vwap_reclaim_15m or higher_low_15m
 
-                touch_window = df_15m.iloc[i - self._params.touch_window_bars:i + 1]
-                rh = touch_window["high"].max()
-                rl = touch_window["low"].min()
+                rh = high_arr[max(0, i - self._params.touch_window_bars):i + 1].max()
+                rl = low_arr[max(0, i - self._params.touch_window_bars):i + 1].min()
 
                 valid_zones = get_valid_zones_at(
                     all_zones, ts_close, df_1h,
@@ -381,7 +431,7 @@ class DipDeskLongStrategy(BaseStrategy):
                         if days_ago < self._params.zone_reuse_days:
                             r3_zone = False
 
-                knife_ok = not pd.isna(mv24) and mv24 >= self._params.knife_filter_pct
+                knife_ok = not np.isnan(mv24) and mv24 >= self._params.knife_filter_pct
 
                 if last_signal_time:
                     hours_since = (ts_close - last_signal_time).total_seconds() / 3600
@@ -421,6 +471,24 @@ class DipDeskLongStrategy(BaseStrategy):
                     entry_time = ts_close
 
         return signals
+
+    def _check_vwap_reclaim_fast(
+        self,
+        close_arr: np.ndarray,
+        current_idx: int,
+        vwap: float,
+    ) -> bool:
+        """Check VWAP reclaim condition (fast array version)."""
+        if current_idx < self._params.vwap_lookback_bars + 1:
+            return False
+
+        current_close = close_arr[current_idx]
+
+        if current_close <= vwap:
+            return False
+
+        lookback = close_arr[current_idx - self._params.vwap_lookback_bars:current_idx]
+        return np.any(lookback < vwap)
 
     def _check_vwap_reclaim(
         self,
@@ -563,27 +631,43 @@ class DipDeskShortStrategy(BaseStrategy):
         best_r: float = 0.0
         trailing: bool = False
 
+        ts_15m_arr = df_15m["timestamp"].values
+        ts_15m_close = ts_15m_arr + np.timedelta64(15, "m")
+
+        h1_indexer = HTFIndexer(ts_15m_close, df_1h["timestamp"].values, 1)
+        h4_indexer = HTFIndexer(ts_15m_close, df_4h["timestamp"].values, 4)
+        d1_indexer = HTFIndexer(ts_15m_close, df_1d["timestamp"].values, 24)
+
+        close_arr = df_15m["close"].values.astype(float)
+        low_arr = df_15m["low"].values.astype(float)
+        high_arr = df_15m["high"].values.astype(float)
+        open_arr = df_15m["open"].values.astype(float)
+        lower_high_arr = df_15m["lower_high"].values if "lower_high" in df_15m else np.zeros(len(df_15m), dtype=bool)
+
+        h1_values = df_1h[["hi7", "lo7", "vwap24", "atr14"]].values
+        h4_ema50 = df_4h["ema50"].values if "ema50" in df_4h else np.full(len(df_4h), np.nan)
+        d1_ema20 = df_1d["ema20"].values if "ema20" in df_1d else np.full(len(df_1d), np.nan)
+
         for i in range(self._params.touch_window_bars + 1, len(df_15m)):
-            row = df_15m.iloc[i]
-            ts_open = row["timestamp"]
-            if isinstance(ts_open, pd.Timestamp):
-                ts_open = ts_open.to_pydatetime()
+            ts_open = ts_15m_arr[i]
+            if isinstance(ts_open, np.datetime64):
+                ts_close = pd.Timestamp(ts_open).to_pydatetime() + timedelta(minutes=15)
+            else:
+                ts_close = ts_open + timedelta(minutes=15)
 
-            ts_close = ts_open + timedelta(minutes=15)
-
-            close = float(row["close"])
-            low = float(row["low"])
-            high = float(row["high"])
-            open_price = float(row["open"])
+            close = close_arr[i]
+            low = low_arr[i]
+            high = high_arr[i]
+            open_price = open_arr[i]
 
             is_bullish = close > open_price
             is_bearish = close < open_price
 
-            h1_row = _get_closed_htf_row(df_1h, ts_close, 1)
-            h4_row = _get_closed_htf_row(df_4h, ts_close, 4)
-            d1_row = _get_closed_htf_row(df_1d, ts_close, 24)
+            h1_idx = h1_indexer.get_idx(i)
+            h4_idx = h4_indexer.get_idx(i)
+            d1_idx = d1_indexer.get_idx(i)
 
-            if h1_row is None:
+            if h1_idx < 0:
                 continue
 
             if in_position and entry_price and risk_r:
@@ -622,25 +706,22 @@ class DipDeskShortStrategy(BaseStrategy):
                         trailing = True
 
             else:
-                hi7 = h1_row["hi7"]
-                lo7 = h1_row["lo7"]
-                vwap24 = h1_row["vwap24"]
-                atr14 = h1_row["atr14"]
+                h1_vals = h1_values[h1_idx]
+                hi7, lo7, vwap24, atr14 = h1_vals
 
-                if any(pd.isna([hi7, lo7, vwap24, atr14])):
+                if np.isnan(hi7) or np.isnan(lo7) or np.isnan(vwap24) or np.isnan(atr14):
                     continue
 
                 above_pct = (close - lo7) / lo7 * 100
 
                 r1_rally = above_pct >= self._params.rally_min_pct
 
-                vwap_loss_15m = self._check_vwap_loss(df_15m, i, vwap24)
-                lower_high_15m = row["lower_high"] if "lower_high" in row else False
+                vwap_loss_15m = self._check_vwap_loss_fast(close_arr, i, vwap24)
+                lower_high_15m = lower_high_arr[i]
                 r2_trigger = vwap_loss_15m or lower_high_15m
 
-                touch_window = df_15m.iloc[i - self._params.touch_window_bars:i + 1]
-                rh = touch_window["high"].max()
-                rl = touch_window["low"].min()
+                rh = high_arr[max(0, i - self._params.touch_window_bars):i + 1].max()
+                rl = low_arr[max(0, i - self._params.touch_window_bars):i + 1].min()
 
                 valid_zones = get_valid_zones_at(
                     all_zones, ts_close, df_1h,
@@ -661,14 +742,14 @@ class DipDeskShortStrategy(BaseStrategy):
                         if days_ago < self._params.zone_reuse_days:
                             r3_zone = False
 
-                ema50_4h = h4_row["ema50"] if h4_row is not None else None
-                ema_4h_ok = ema50_4h is not None and not pd.isna(ema50_4h) and close < ema50_4h
+                ema50_4h = h4_ema50[h4_idx] if h4_idx >= 0 else np.nan
+                ema_4h_ok = not np.isnan(ema50_4h) and close < ema50_4h
 
                 if not ema_4h_ok:
                     continue
 
-                ema20_1d = d1_row["ema20"] if d1_row is not None else None
-                d1_ok = ema20_1d is None or pd.isna(ema20_1d) or close < ema20_1d
+                ema20_1d = d1_ema20[d1_idx] if d1_idx >= 0 else np.nan
+                d1_ok = np.isnan(ema20_1d) or close < ema20_1d
 
                 if last_signal_time:
                     hours_since = (ts_close - last_signal_time).total_seconds() / 3600
@@ -709,6 +790,24 @@ class DipDeskShortStrategy(BaseStrategy):
                     trailing = False
 
         return signals
+
+    def _check_vwap_loss_fast(
+        self,
+        close_arr: np.ndarray,
+        current_idx: int,
+        vwap: float,
+    ) -> bool:
+        """Check VWAP loss condition (fast array version)."""
+        if current_idx < self._params.vwap_lookback_bars + 1:
+            return False
+
+        current_close = close_arr[current_idx]
+
+        if current_close >= vwap:
+            return False
+
+        lookback = close_arr[current_idx - self._params.vwap_lookback_bars:current_idx]
+        return np.any(lookback > vwap)
 
     def _check_vwap_loss(
         self,

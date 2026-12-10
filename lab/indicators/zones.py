@@ -261,6 +261,10 @@ def get_valid_zones_at(
     """
     Get zones that are valid at a specific timestamp within the lookback window.
 
+    The 200-bar window is based on the zone's creation candle (c3 bar_index),
+    NOT the valid_from timestamp. This matters for IFVGs where valid_from is
+    the flip time, which could be much later than zone creation.
+
     Args:
         all_zones: List of all detected zones with PIT validity
         timestamp: The timestamp to check validity at
@@ -270,14 +274,27 @@ def get_valid_zones_at(
     Returns:
         List of zones valid at the given timestamp
     """
-    window_start = timestamp - timedelta(hours=window_bars)
+    if df_1h.empty:
+        return []
+
+    timestamps_1h = df_1h["timestamp"].values
+    ts_np = np.datetime64(timestamp)
+
+    closed_mask = timestamps_1h + np.timedelta64(1, "h") <= ts_np
+    closed_indices = np.flatnonzero(closed_mask)
+
+    if len(closed_indices) == 0:
+        return []
+
+    current_bar_index = closed_indices[-1]
+    min_bar_index = max(0, current_bar_index - window_bars + 1)
 
     valid_zones = []
     for zone in all_zones:
         if not zone.is_valid_at(timestamp):
             continue
 
-        if zone.valid_from < window_start:
+        if zone.bar_index < min_bar_index:
             continue
 
         valid_zones.append(zone)
