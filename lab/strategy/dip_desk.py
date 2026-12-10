@@ -100,6 +100,19 @@ class DipDeskParams:
 
     max_gap_pct: float = 10.0
 
+    # Entry mode per side: "immediate" enters on the signal bar close (old rule),
+    # "retest" arms on the signal bar and enters on a later retest of the FVG.
+    long_entry_mode: str = "immediate"
+    short_entry_mode: str = "immediate"
+    # Retest only: drop the pending setup when more than this many 15m bars have
+    # passed since arming. 0 = no expiry.
+    long_retest_expiry_bars: int = 0
+    short_retest_expiry_bars: int = 0
+    # Retest only: on the entry bar, re-check R1 (+ knife filter for long,
+    # + 4h EMA50 and 1d EMA20 for short) using data closed at that bar.
+    long_recheck_on_entry: bool = False
+    short_recheck_on_entry: bool = False
+
 
 @dataclass
 class MultiTimeframeData:
@@ -226,6 +239,7 @@ class PendingFvg:
     zone: object
     armed_at: datetime
     left: bool = False
+    armed_index: int = 0
 
 
 def advance_fvg_retest(
@@ -237,6 +251,8 @@ def advance_fvg_retest(
     is_bullish: bool,
     is_bearish: bool,
     zone_alive: bool,
+    bar_index: int | None = None,
+    expiry_bars: int = 0,
 ) -> str:
     """Advance a pending FVG. Returns ``enter``, ``wait``, or ``drop``.
 
@@ -244,6 +260,8 @@ def advance_fvg_retest(
     into the same zone after price has closed outside it.
     """
     if not zone_alive:
+        return "drop"
+    if expiry_bars > 0 and bar_index is not None and bar_index - pending.armed_index > expiry_bars:
         return "drop"
     zone = pending.zone
     if zone.side == ZoneSide.SHORT:
@@ -616,10 +634,16 @@ class DipDeskLongStrategy(BaseStrategy):
                         is_bullish=is_bullish,
                         is_bearish=is_bearish,
                         zone_alive=alive,
+                        bar_index=i,
+                        expiry_bars=self._params.long_retest_expiry_bars,
                     )
                     if action == "drop":
                         pending = None
-                    elif action == "enter" and not cooling:
+                    elif (
+                        action == "enter"
+                        and not cooling
+                        and (not self._params.long_recheck_on_entry or (r1_dip and knife_ok))
+                    ):
                         entry_zone = pending.zone
                         armed_at = pending.armed_at
                         pending = None
@@ -629,9 +653,14 @@ class DipDeskLongStrategy(BaseStrategy):
                 if entry_zone is None:
                     if cooling:
                         continue
-                    if r1_dip and r2_trigger and r3_zone and knife_ok and picked_zone:
-                        pending = PendingFvg(zone=picked_zone, armed_at=ts_close)
-                    continue
+                    if not (r1_dip and r2_trigger and r3_zone and knife_ok and picked_zone):
+                        continue
+                    if self._params.long_entry_mode == "immediate":
+                        entry_zone = picked_zone
+                        armed_at = ts_close
+                    else:
+                        pending = PendingFvg(zone=picked_zone, armed_at=ts_close, armed_index=i)
+                        continue
 
                 picked_zone = entry_zone
                 zone_stop = picked_zone.lo * (1 - self._params.zone_stop_buffer_pct)
@@ -986,10 +1015,19 @@ class DipDeskShortStrategy(BaseStrategy):
                         is_bullish=is_bullish,
                         is_bearish=is_bearish,
                         zone_alive=alive,
+                        bar_index=i,
+                        expiry_bars=self._params.short_retest_expiry_bars,
                     )
                     if action == "drop":
                         pending = None
-                    elif action == "enter" and not cooling:
+                    elif (
+                        action == "enter"
+                        and not cooling
+                        and (
+                            not self._params.short_recheck_on_entry
+                            or (r1_rally and ema_4h_ok and d1_ok)
+                        )
+                    ):
                         entry_zone = pending.zone
                         armed_at = pending.armed_at
                         pending = None
@@ -999,9 +1037,14 @@ class DipDeskShortStrategy(BaseStrategy):
                 if entry_zone is None:
                     if not ema_4h_ok or not d1_ok or cooling:
                         continue
-                    if r1_rally and r2_trigger and r3_zone and picked_zone:
-                        pending = PendingFvg(zone=picked_zone, armed_at=ts_close)
-                    continue
+                    if not (r1_rally and r2_trigger and r3_zone and picked_zone):
+                        continue
+                    if self._params.short_entry_mode == "immediate":
+                        entry_zone = picked_zone
+                        armed_at = ts_close
+                    else:
+                        pending = PendingFvg(zone=picked_zone, armed_at=ts_close, armed_index=i)
+                        continue
 
                 picked_zone = entry_zone
                 zone_stop = picked_zone.hi * (1 + self._params.zone_stop_buffer_pct)

@@ -112,7 +112,7 @@ Based on the author's own trading rules, re-implemented from scratch.
 **Entry Conditions (all must be true):**
 1. **Dip Band**: Price is 3-5% below the 7-day high (168 1h bars)
 2. **15m Trigger**: VWAP reclaim OR higher low pattern on 15m
-3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal. The trade enters on a later 15m close that retests the same FVG after price has closed back outside it.
+3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal and the trade enters on the close of that 15m candle (`entry_mode = "immediate"`, the default). An optional `"retest"` mode waits for a later 15m close that retests the same FVG after price has closed back outside it. It can also expire after N bars and re-check the dip/rally conditions on the entry bar. In our backtests (24 Solana pools, 2026) the retest mode did not improve results.
 4. **No Falling Knife**: 24h price change >= -2%
 
 **Exit Rules:**
@@ -127,7 +127,7 @@ Based on the author's own trading rules, re-implemented from scratch.
 **Entry Conditions (all must be true):**
 1. **Rally**: Price is >= 3% above the 7-day low
 2. **15m Trigger**: VWAP loss OR lower high pattern on 15m
-3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal. The trade enters on a later 15m close that retests the same FVG after price has closed back outside it.
+3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal and the trade enters on the close of that 15m candle (`entry_mode = "immediate"`, the default). An optional `"retest"` mode waits for a later 15m close that retests the same FVG after price has closed back outside it. It can also expire after N bars and re-check the dip/rally conditions on the entry bar. In our backtests (24 Solana pools, 2026) the retest mode did not improve results.
 4. **4h Trend**: Price < EMA50 on 4h
 5. **Daily Trend**: Price < EMA20 on 1d (or EMA unavailable)
 
@@ -151,6 +151,9 @@ Based on the author's own trading rules, re-implemented from scratch.
 | `max_hold_days` | 5 | Maximum position hold time |
 | `cooldown_hours` | 6 | Hours between signals per pool |
 | `zone_reuse_days` | 14 | Days before zone can signal again |
+| `long_entry_mode` / `short_entry_mode` | `immediate` | `immediate` = enter on signal bar; `retest` = wait for FVG retest |
+| `long_retest_expiry_bars` / `short_retest_expiry_bars` | 0 | Retest only; drop pending after N 15m bars (0 = never) |
+| `long_recheck_on_entry` / `short_recheck_on_entry` | `false` | Retest only; re-check R1 (+ knife / EMAs) on entry bar |
 
 ## How Coingecko API is Used
 
@@ -208,9 +211,15 @@ The strategies were originally designed for CEX (BTC/ETH on BingX). These adapta
 
 All timeframes are paginated to fetch full history (use `--days N` to control). The effective backtest window depends on pool age and Coingecko's data availability. The system logs the actual date range when running backtests.
 
-## Results
+## Results / Limitations
 
-> ⚠️ **Results pending** – Run backtests on your selected pool universe to populate this section.
+Backtests on 24 Solana pools (Coingecko candles, 2026) with a pre-declared selection/check split:
+
+- **Long** has negative expectancy in every tested entry-mode variant (PF below 1 after 10 bps costs). Treat long as research only.
+- **Short** is about break-even over the full history and positive mainly in the later period.
+- Entry-mode variants (`immediate` vs `retest`, with optional expiry/recheck) were compared on selection then checked out of sample: **nothing beat the immediate entry**. Defaults therefore keep `long_entry_mode` / `short_entry_mode = "immediate"`. Retest options remain available for later re-evaluation.
+
+Do not over-tune thresholds: the sample is small, and pools are correlated.
 
 ## Project Structure
 
