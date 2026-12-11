@@ -20,6 +20,7 @@ COMMON_TOKENS = {
     "JUP": ("JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", 6),
     "RAY": ("4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", 6),
     "ORCA": ("orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE", 6),
+    "cbBTC": ("cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij", 8),
 }
 
 
@@ -80,12 +81,19 @@ async def _get_quote(
                     token_decimals=decimals,
                 )
             else:
-                token_amount = amount_usdc
-                quote = await client.get_token_to_usdc_quote(
-                    token_mint=token_mint,
-                    token_amount=token_amount,
-                    token_decimals=decimals,
+                # --amount is a USDC notional. ExactOut asks Jupiter how many
+                # tokens must be sold to receive that many USDC, instead of
+                # treating the USDC number as a token quantity.
+                quote = await client.get_quote(
+                    input_mint=token_mint,
+                    output_mint=USDC_MINT,
+                    amount=int(round(amount_usdc * 1_000_000)),
+                    swap_mode="ExactOut",
                 )
+                tokens_in = quote.input_amount / (10 ** decimals)
+                usdc_out = quote.output_amount / 1_000_000
+                console.print(f"  Tokens sold: {tokens_in:.8f}")
+                console.print(f"  USDC out: ${usdc_out:,.2f}")
 
             console.print("\n[green]Quote received:[/green]")
             console.print(f"  Input: {quote.input_amount:,} (smallest units)")
