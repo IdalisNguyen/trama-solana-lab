@@ -1,5 +1,6 @@
 """Backtest command - run backtests on pool data."""
 
+from datetime import date
 
 import pandas as pd
 import typer
@@ -8,6 +9,7 @@ from rich.table import Table
 
 from lab.backtest import BacktestEngine
 from lab.db import BacktestRun, Candle, Pool, Trade, get_session, init_db
+from lab.pinned import DEFAULT_FROM, DEFAULT_TO, clip_frame, parse_iso_date, read_pinned_addresses
 from lab.strategy import (
     DipDeskLongStrategy,
     DipDeskShortStrategy,
@@ -19,7 +21,12 @@ console = Console()
 app = typer.Typer(help="Run backtests")
 
 
-def load_mtf_data(session, pool_id: str) -> MultiTimeframeData | None:
+def load_mtf_data(
+    session,
+    pool_id: str,
+    start: date | None = None,
+    end: date | None = None,
+) -> MultiTimeframeData | None:
     """Load multi-timeframe data from database."""
     dfs = {}
 
@@ -32,7 +39,7 @@ def load_mtf_data(session, pool_id: str) -> MultiTimeframeData | None:
         if not candles:
             return None
 
-        dfs[tf] = pd.DataFrame([
+        frame = clip_frame(pd.DataFrame([
             {
                 "timestamp": c.timestamp,
                 "open": float(c.open),
@@ -42,7 +49,10 @@ def load_mtf_data(session, pool_id: str) -> MultiTimeframeData | None:
                 "volume": float(c.volume),
             }
             for c in candles
-        ])
+        ]), start, end)
+        if frame.empty:
+            return None
+        dfs[tf] = frame
 
     return MultiTimeframeData(
         df_15m=dfs["15m"],
@@ -56,6 +66,7 @@ def load_mtf_data(session, pool_id: str) -> MultiTimeframeData | None:
 def run_backtest(
     pool: str | None = typer.Option(None, "--pool", "-p", help="Pool address"),
     all_pools: bool = typer.Option(False, "--all", "-a", help="Backtest all pools"),
+    pinned: bool = typer.Option(False, "--pinned", help="Backtest universe/pools.txt"),
     capital: float = typer.Option(1000.0, "--capital", "-c", help="Initial capital USD"),
     fee_bps: float = typer.Option(30.0, "--fee", help="Fee in basis points"),
     slippage_bps: float = typer.Option(30.0, "--slippage", help="Slippage in basis points"),
@@ -63,6 +74,8 @@ def run_backtest(
         help="Strategy: dip_long, dip_short, ema_cross"),
     enable_shorts: bool = typer.Option(False, "--shorts", help="Enable shorts (ema_cross only)"),
     save: bool = typer.Option(False, "--save", help="Save results to database"),
+    from_date: str | None = typer.Option(None, "--from", help="First day YYYY-MM-DD UTC"),
+    to_date: str | None = typer.Option(None, "--to", help="Last day YYYY-MM-DD UTC"),
 ) -> None:
     """Run backtest with selected strategy."""
     init_db()
@@ -76,11 +89,33 @@ def run_backtest(
                 console.print(f"[red]Pool {pool} not found[/red]")
                 raise typer.Exit(1)
             pools_to_test = [p]
-        elif all_pools:
-            pools_to_test = session.query(Pool).all()
+        elif pinned or all_pools:
+            query = session.query(Pool)
+            if pinned:
+                addresses = read_pinned_addresses()
+                found = {
+                    p.address: p
+                    for p in query.filter(Pool.address.in_(addresses)).all()
+                }
+                missing = [address for address in addresses if address not in found]
+                for address in missing:
+                    console.print(f"[yellow]Skipping {address}: not loaded. Run 'universe load'.[/yellow]")
+                pools_to_test = [found[address] for address in addresses if address in found]
+            else:
+                pools_to_test = query.all()
         else:
-            console.print("[yellow]Specify --pool or --all[/yellow]")
+            console.print("[yellow]Specify --pool, --pinned, or --all[/yellow]")
             raise typer.Exit(1)
+
+        if from_date or to_date or pinned:
+            window_start = parse_iso_date(from_date) if from_date else DEFAULT_FROM
+            window_end = parse_iso_date(to_date) if to_date else DEFAULT_TO
+            console.print(
+                f"[blue]Window {window_start.isoformat()} to {window_end.isoformat()} UTC[/blue]"
+            )
+        else:
+            window_start = None
+            window_end = None
 
         pool_ids = [(p.id, p.address, p.name, p.reserve_usd) for p in pools_to_test]
 
@@ -116,7 +151,7 @@ def run_backtest(
     for pool_id, _address, name, liquidity in pool_ids:
         with get_session() as session:
             if strategy_name in ("dip_long", "dip_short"):
-                mtf_data = load_mtf_data(session, pool_id)
+                mtf_data = load_mtf_data(session, pool_id, window_start, window_end)
                 if mtf_data is None:
                     console.print(f"[yellow]Skipping {name}: missing MTF data[/yellow]")
                     continue
@@ -143,7 +178,7 @@ def run_backtest(
                     console.print(f"[yellow]Skipping {name}: only {len(candles)} candles[/yellow]")
                     continue
 
-                df = pd.DataFrame([
+                df = clip_frame(pd.DataFrame([
                     {
                         "timestamp": c.timestamp,
                         "open": float(c.open),
@@ -153,7 +188,10 @@ def run_backtest(
                         "volume": float(c.volume),
                     }
                     for c in candles
-                ])
+                ]), window_start, window_end)
+                if len(df) < 50:
+                    console.print(f"[yellow]Skipping {name}: only {len(df)} candles in window[/yellow]")
+                    continue
 
                 engine = BacktestEngine(
                     initial_capital=capital,

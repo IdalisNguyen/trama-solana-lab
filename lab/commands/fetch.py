@@ -1,7 +1,7 @@
 """Fetch command - download OHLCV data for pools."""
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import typer
 from rich.console import Console
@@ -9,6 +9,13 @@ from rich.console import Console
 from lab.coingecko import CoingeckoClient
 from lab.config import get_settings
 from lab.db import Candle, Pool, get_session, init_db
+from lab.pinned import (
+    DEFAULT_FROM,
+    DEFAULT_TO,
+    parse_iso_date,
+    read_pinned_addresses,
+    window_bounds,
+)
 
 console = Console()
 app = typer.Typer(help="Fetch OHLCV data")
@@ -17,8 +24,11 @@ app = typer.Typer(help="Fetch OHLCV data")
 async def _fetch_ohlcv(
     pool_address: str | None,
     all_pools: bool,
+    pinned: bool,
     days: int,
     timeframes: list[str],
+    from_date: date | None,
+    to_date: date | None,
 ) -> None:
     """Fetch OHLCV data for pools."""
     settings = get_settings()
@@ -38,19 +48,45 @@ async def _fetch_ohlcv(
                 console.print(f"[red]Pool {pool_address} not found in database[/red]")
                 raise typer.Exit(1)
             pools_to_fetch = [pool]
-        elif all_pools:
-            pools_to_fetch = session.query(Pool).all()
+        elif pinned or all_pools:
+            query = session.query(Pool)
+            if pinned:
+                addresses = read_pinned_addresses()
+                query = query.filter(Pool.address.in_(addresses))
+                found = {p.address for p in query.all()}
+                missing = [address for address in addresses if address not in found]
+                for address in missing:
+                    console.print(f"[yellow]Skipping {address}: not loaded. Run 'universe load'.[/yellow]")
+                pools_to_fetch = [p for p in session.query(Pool).all() if p.address in found]
+                order = {address: index for index, address in enumerate(addresses)}
+                pools_to_fetch.sort(key=lambda pool: order.get(pool.address, 0))
+            else:
+                pools_to_fetch = query.all()
         else:
-            console.print("[yellow]Specify --pool or --all[/yellow]")
+            console.print("[yellow]Specify --pool, --pinned, or --all[/yellow]")
             raise typer.Exit(1)
 
         pool_data = [(p.id, p.address, p.name) for p in pools_to_fetch]
 
     if not pool_data:
-        console.print("[yellow]No pools to fetch. Run 'universe fetch --save' first.[/yellow]")
+        console.print("[yellow]No pools to fetch. Run 'universe load' first.[/yellow]")
         return
 
-    min_timestamp = int((datetime.utcnow() - timedelta(days=days)).timestamp())
+    if from_date is not None or to_date is not None or pinned:
+        start = from_date or DEFAULT_FROM
+        end = to_date or DEFAULT_TO
+        start_at, end_at = window_bounds(start, end)
+        min_timestamp = int(start_at.replace(tzinfo=timezone.utc).timestamp())
+        until_timestamp = int(end_at.replace(tzinfo=timezone.utc).timestamp())
+        span_days = (end - start).days + 1
+        drop_last = False
+        console.print(f"[blue]Candle window {start.isoformat()} to {end.isoformat()} UTC[/blue]")
+    else:
+        start_at = end_at = None
+        min_timestamp = int((datetime.utcnow() - timedelta(days=days)).timestamp())
+        until_timestamp = None
+        span_days = days
+        drop_last = True
 
     console.print(f"[blue]Fetching {', '.join(timeframes)} candles for {len(pool_data)} pool(s)...[/blue]")
 
@@ -63,63 +99,74 @@ async def _fetch_ohlcv(
                     if tf == "15m":
                         ohlcv = await client.fetch_full_15m_history(
                             pool_address=address,
-                            max_candles=days * 96,
+                            max_candles=span_days * 96 + 96,
                             min_timestamp=min_timestamp,
+                            until_timestamp=until_timestamp,
+                            drop_last_candle=drop_last,
                         )
                     elif tf == "1h":
                         ohlcv = await client.fetch_full_ohlcv_history(
                             pool_address=address,
                             timeframe="hour",
                             aggregate=1,
-                            max_candles=days * 24,
+                            max_candles=span_days * 24 + 24,
                             min_timestamp=min_timestamp,
+                            until_timestamp=until_timestamp,
+                            drop_last_candle=drop_last,
                         )
                     elif tf == "4h":
                         ohlcv = await client.fetch_full_ohlcv_history(
                             pool_address=address,
                             timeframe="hour",
                             aggregate=4,
-                            max_candles=days * 6,
+                            max_candles=span_days * 6 + 6,
                             min_timestamp=min_timestamp,
+                            until_timestamp=until_timestamp,
+                            drop_last_candle=drop_last,
                         )
                     elif tf == "1d":
                         ohlcv = await client.fetch_full_daily_history(
                             pool_address=address,
-                            max_candles=days,
+                            max_candles=span_days + 2,
                             min_timestamp=min_timestamp,
+                            until_timestamp=until_timestamp,
+                            drop_last_candle=drop_last,
                         )
                     else:
                         console.print(f"  [yellow]Unknown timeframe: {tf}[/yellow]")
                         continue
 
                     with get_session() as session:
-                        for dp in ohlcv.data:
-                            existing = session.query(Candle).filter(
+                        stored = {
+                            row[0]
+                            for row in session.query(Candle.timestamp).filter(
                                 Candle.pool_id == pool_id,
-                                Candle.timestamp == dp.datetime,
                                 Candle.timeframe == tf,
-                            ).first()
+                            )
+                        }
+                        added = 0
+                        for dp in ohlcv.data:
+                            ts = dp.datetime
+                            if start_at is not None and (ts < start_at or ts >= end_at):
+                                continue
+                            if ts in stored:
+                                continue
+                            session.add(Candle(
+                                pool_id=pool_id,
+                                timestamp=ts,
+                                timeframe=tf,
+                                open=dp.open,
+                                high=dp.high,
+                                low=dp.low,
+                                close=dp.close,
+                                volume=dp.volume,
+                            ))
+                            stored.add(ts)
+                            added += 1
 
-                            if existing:
-                                existing.open = dp.open
-                                existing.high = dp.high
-                                existing.low = dp.low
-                                existing.close = dp.close
-                                existing.volume = dp.volume
-                            else:
-                                candle = Candle(
-                                    pool_id=pool_id,
-                                    timestamp=dp.datetime,
-                                    timeframe=tf,
-                                    open=dp.open,
-                                    high=dp.high,
-                                    low=dp.low,
-                                    close=dp.close,
-                                    volume=dp.volume,
-                                )
-                                session.add(candle)
-
-                    console.print(f"  {tf}: [green]{len(ohlcv.data)} candles[/green]")
+                    console.print(
+                        f"  {tf}: [green]{len(ohlcv.data)} fetched, {added} new[/green]"
+                    )
 
                 except Exception as e:
                     console.print(f"  {tf}: [red]Error: {e}[/red]")
@@ -129,8 +176,11 @@ async def _fetch_ohlcv(
 def fetch_ohlcv(
     pool: str | None = typer.Option(None, "--pool", "-p", help="Pool address"),
     all_pools: bool = typer.Option(False, "--all", "-a", help="Fetch all pools"),
-    days: int = typer.Option(180, "--days", "-d", help="Days of history"),
+    pinned: bool = typer.Option(False, "--pinned", help="Fetch universe/pools.txt"),
+    days: int = typer.Option(180, "--days", "-d", help="Days of history, ignored with --pinned or --from"),
     tf: str = typer.Option("all", "--tf", "-t", help="Timeframes: 15m,1h,4h,1d or 'all'"),
+    from_date: str | None = typer.Option(None, "--from", help="First day YYYY-MM-DD UTC"),
+    to_date: str | None = typer.Option(None, "--to", help="Last day YYYY-MM-DD UTC"),
 ) -> None:
     """Fetch OHLCV data from Coingecko."""
     if tf == "all":
@@ -138,7 +188,15 @@ def fetch_ohlcv(
     else:
         timeframes = [t.strip() for t in tf.split(",")]
 
-    asyncio.run(_fetch_ohlcv(pool, all_pools, days, timeframes))
+    asyncio.run(_fetch_ohlcv(
+        pool,
+        all_pools,
+        pinned,
+        days,
+        timeframes,
+        parse_iso_date(from_date) if from_date else None,
+        parse_iso_date(to_date) if to_date else None,
+    ))
 
 
 @app.command("status")
