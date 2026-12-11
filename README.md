@@ -80,19 +80,7 @@ python -m lab signals generate --all --strategy dip_long
 python -m lab quote check <TOKEN_MINT> <CANDLE_PRICE> --amount 1000 --decimals 8
 ```
 
-`dip_short` is paper-only. On this database, with the default 30 bps fee and 30 bps slippage each side, the command skips the 9 pools that have fewer than 100 stored 15m bars and finishes with:
-
-```text
-Totals: 780 trades, Gross PnL: $+43,133, Net PnL: $+17,119
-```
-
-`dip_long` on the same data finishes with:
-
-```text
-Totals: 484 trades, Gross PnL: $+252, Net PnL: $-5,009
-```
-
-The tables below break those totals down. A database that has not finished `fetch ohlcv` prints a shorter table.
+`dip_short` is paper-only. Both commands print one row per pool and a totals line. On a database that has finished the fetch above, 9 of the 30 pools have fewer than 100 stored 15m bars and are skipped. The totals, and why the short total is not an edge, are in [Results](#results--limitations).
 
 ### Dashboard
 
@@ -235,47 +223,61 @@ All timeframes are paginated to fetch full history (use `--days N` to control). 
 
 ## Results / Limitations
 
-Paper backtest on the candles stored in this lab database. Capital is $1,000 per pool and the entry mode is the default `immediate`. Of 30 stored pools, 21 have at least 100 fifteen-minute bars. The other 9 are skipped. Gross PnL ignores trading costs. Net PnL includes them. Profit factor is winning dollars divided by losing dollars on that net PnL.
+These numbers are a fresh `immediate` run on the pools the setup above creates: `universe fetch --top 30` (24h volume, liquidity from $100k to $500M), then 180 days of candles. Of the 30 stored pools, 21 have at least 100 fifteen-minute bars. Capital is $1,000 per pool. Gross PnL ignores trading costs. Net PnL includes them. Profit factor is winning dollars divided by losing dollars on that net PnL.
 
-The CLI default is `--fee 30 --slippage 30`: 30 bps of fee plus 30 bps of base slippage on the entry, and the same again on the exit. That is 60 bps per side before the liquidity add-on, about 120 bps round trip. Base slippage also grows by `0.5 * trade size / pool liquidity`. An earlier write-up that called this cost "10 bps" was wrong. The second table is the cheaper run `--fee 10 --slippage 0` (10 bps per side, no base slippage).
+Long has no edge. Short is about break-even after a 10 bps per side cost, once one pool whose paper size cannot be filled is set aside.
 
-### 21 pools, default 60 bps per side
+The CLI default is `--fee 30 --slippage 30`: 30 bps of fee plus 30 bps of base slippage on the entry, and the same again on the exit. That is 60 bps per side before the liquidity add-on, about 120 bps round trip. Base slippage also grows by `0.5 * trade size / pool liquidity`. The cheaper run below is `--fee 10 --slippage 0`.
 
-| Side | Trades | Gross | Net | Profit factor |
-|------|--------|-------|-----|---------------|
-| Long | 484 | +$252 | −$5,009 | 0.49 |
-| Short | 780 | +$43,133 | +$17,119 | 1.59 |
+On this database the default-cost commands finish with:
 
-Almost all of the short profit is one pool, SKHY/USDC: 29 trades, gross +$41,215, net +$23,303. The other 20 pools together are about +$919 gross and −$6,184 net on the short side. Those SKHY fills compound from a $1,000 start into sizes the pool could not take. The headline short profit is a paper result.
+```text
+dip_long:  Totals: 484 trades, Gross PnL: $+252, Net PnL: $-5,009
+dip_short: Totals: 780 trades, Gross PnL: $+43,133, Net PnL: $+17,119
+```
 
-### 21 pools, 10 bps per side (`--fee 10 --slippage 0`)
+SKHY/USDC is 29 of those short trades: gross +$41,215, net +$23,303 at the default cost, and net +$29,387 at 10 bps per side. The size compounds from $1,000 into a position that pool cannot take. Every other pool loses money on the short after the default cost (median about −$315).
 
-| Side | Trades | Gross | Net | Profit factor |
-|------|--------|-------|-----|---------------|
-| Long | 484 | +$252 | −$1,225 | 0.85 |
-| Short | 780 | +$43,133 | +$28,862 | 2.04 |
+### Default 60 bps per side
 
-Gross does not change when the fee changes. The same SKHY shorts are net +$29,387 of the short total.
+| Set | Side | Trades | Gross | Net | Profit factor |
+|-----|------|--------|-------|-----|---------------|
+| 21 pools | Long | 484 | +$252 | −$5,009 | 0.49 |
+| 21 pools | Short | 780 | +$43,133 | +$17,119 | 1.59 |
+| 20 pools, SKHY removed | Short | 751 | +$1,919 | −$6,184 | 0.52 |
+
+### 10 bps per side (`--fee 10 --slippage 0`)
+
+Gross is the same as the table above. Net:
+
+| Set | Side | Trades | Gross | Net | Profit factor |
+|-----|------|--------|-------|-----|---------------|
+| 21 pools | Long | 484 | +$252 | −$1,225 | 0.85 |
+| 20 pools, SKHY removed | Long | 469 | +$550 | −$902 | — |
+| 21 pools | Short | 780 | +$43,133 | +$28,862 | 2.04 |
+| 20 pools, SKHY removed | Short | 751 | +$1,919 | −$525 | — |
+
+The 20-pool short net of −$525 is the break-even result. The 21-pool short profit factor above 1 is the SKHY fills. A dash means that profit factor was not re-summed; the net is the 21-pool net minus SKHY.
 
 ### Dashboard pools (cbBTC/USDC, WETH/SOL, SOL/USDC)
 
-These are the three pools the chart watches.
+These three are the chart. Same rules.
 
-Default 60 bps per side (`--fee 30 --slippage 30`):
+Default 60 bps per side:
 
 | Side | Trades | Gross | Net | Profit factor |
 |------|--------|-------|-----|---------------|
 | Long | 62 | +$178 | −$537 | 0.55 |
 | Short | 100 | +$534 | −$634 | 0.63 |
 
-10 bps per side (`--fee 10 --slippage 0`):
+10 bps per side:
 
 | Side | Trades | Gross | Net | Profit factor |
 |------|--------|-------|-----|---------------|
 | Long | 62 | +$178 | +$34 | 1.04 |
 | Short | 100 | +$534 | +$283 | 1.19 |
 
-Retest entry was compared with immediate entry on this same history and did not improve the result, so the default stays `immediate`. The sample is small and the pools move together. These tables record the run. The track does not require a profitable backtest.
+Retest entry did not beat immediate entry on this history, so the default stays `immediate`. The sample is small and the pools move together. The track does not require a profitable backtest.
 
 ## Project Structure
 
