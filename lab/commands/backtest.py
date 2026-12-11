@@ -8,6 +8,7 @@ from rich.console import Console
 from rich.table import Table
 
 from lab.backtest import BacktestEngine
+from lab.data_quality import clean_bad_ticks
 from lab.db import BacktestRun, Candle, Pool, Trade, get_session, init_db
 from lab.pinned import DEFAULT_FROM, DEFAULT_TO, clip_frame, parse_iso_date, read_pinned_addresses
 from lab.strategy import (
@@ -21,13 +22,58 @@ console = Console()
 app = typer.Typer(help="Run backtests")
 
 
+def candles_frame(candles) -> pd.DataFrame:
+    """Turn stored candles into an OHLCV frame sorted by time."""
+    return pd.DataFrame([
+        {
+            "timestamp": c.timestamp,
+            "open": float(c.open),
+            "high": float(c.high),
+            "low": float(c.low),
+            "close": float(c.close),
+            "volume": float(c.volume),
+        }
+        for c in candles
+    ])
+
+
+def load_frame(
+    candles,
+    start: date | None = None,
+    end: date | None = None,
+    clean: bool = True,
+) -> tuple[pd.DataFrame, int]:
+    """Build one timeframe, drop bad ticks, then clip to the window.
+
+    Cleaning runs before the clip so the first and last bars of the window
+    still have neighbours. Returns the frame and the number of bars changed
+    inside the window.
+    """
+    frame = candles_frame(candles)
+    changed_ts: set = set()
+    if clean and not frame.empty:
+        cleaned, _ = clean_bad_ticks(frame)
+        diff = (cleaned[["open", "high", "low", "close"]] != frame[["open", "high", "low", "close"]]).any(axis=1)
+        changed_ts = set(frame.loc[diff, "timestamp"])
+        frame = cleaned
+    frame = clip_frame(frame, start, end)
+    changed = int(frame["timestamp"].isin(changed_ts).sum()) if changed_ts else 0
+    return frame, changed
+
+
 def load_mtf_data(
     session,
     pool_id: str,
     start: date | None = None,
     end: date | None = None,
+    clean: bool = True,
+    stats: dict[str, int] | None = None,
 ) -> MultiTimeframeData | None:
-    """Load multi-timeframe data from database."""
+    """Load multi-timeframe data from database.
+
+    With `clean`, bad ticks are replaced (see lab.data_quality). The number of
+    changed bars per timeframe is written to `stats` when it is given.
+    """
     dfs = {}
 
     for tf in ["15m", "1h", "4h", "1d"]:
@@ -39,20 +85,12 @@ def load_mtf_data(
         if not candles:
             return None
 
-        frame = clip_frame(pd.DataFrame([
-            {
-                "timestamp": c.timestamp,
-                "open": float(c.open),
-                "high": float(c.high),
-                "low": float(c.low),
-                "close": float(c.close),
-                "volume": float(c.volume),
-            }
-            for c in candles
-        ]), start, end)
+        frame, changed = load_frame(candles, start, end, clean)
         if frame.empty:
             return None
         dfs[tf] = frame
+        if stats is not None:
+            stats[tf] = changed
 
     return MultiTimeframeData(
         df_15m=dfs["15m"],
@@ -76,6 +114,7 @@ def run_backtest(
     save: bool = typer.Option(False, "--save", help="Save results to database"),
     from_date: str | None = typer.Option(None, "--from", help="First day YYYY-MM-DD UTC"),
     to_date: str | None = typer.Option(None, "--to", help="Last day YYYY-MM-DD UTC"),
+    raw: bool = typer.Option(False, "--raw", help="Keep bad ticks (no candle cleaning)"),
 ) -> None:
     """Run backtest with selected strategy."""
     init_db()
@@ -143,15 +182,22 @@ def run_backtest(
     results_table.add_column("Max DD %", justify="right")
     results_table.add_column("Long PnL", justify="right")
     results_table.add_column("Short PnL", justify="right")
+    results_table.add_column("Bad ticks", justify="right")
 
     total_trades = 0
     total_pnl_gross = 0.0
     total_pnl_net = 0.0
+    total_bad = 0
 
-    for pool_id, _address, name, liquidity in pool_ids:
+    for pool_id, address, name, liquidity in pool_ids:
+        bad_ticks = 0
         with get_session() as session:
             if strategy_name in ("dip_long", "dip_short"):
-                mtf_data = load_mtf_data(session, pool_id, window_start, window_end)
+                stats: dict[str, int] = {}
+                mtf_data = load_mtf_data(
+                    session, pool_id, window_start, window_end, clean=not raw, stats=stats
+                )
+                bad_ticks = sum(stats.values())
                 if mtf_data is None:
                     console.print(f"[yellow]Skipping {name}: missing MTF data[/yellow]")
                     continue
@@ -178,17 +224,7 @@ def run_backtest(
                     console.print(f"[yellow]Skipping {name}: only {len(candles)} candles[/yellow]")
                     continue
 
-                df = clip_frame(pd.DataFrame([
-                    {
-                        "timestamp": c.timestamp,
-                        "open": float(c.open),
-                        "high": float(c.high),
-                        "low": float(c.low),
-                        "close": float(c.close),
-                        "volume": float(c.volume),
-                    }
-                    for c in candles
-                ]), window_start, window_end)
+                df, bad_ticks = load_frame(candles, window_start, window_end, clean=not raw)
                 if len(df) < 50:
                     console.print(f"[yellow]Skipping {name}: only {len(df)} candles in window[/yellow]")
                     continue
@@ -208,15 +244,26 @@ def run_backtest(
         gross_color = "green" if gross_ret > 0 else "red"
         net_color = "green" if net_ret > 0 else "red"
 
+        long_trades = result.long_stats.num_trades
+        short_trades = result.short_stats.num_trades
+        long_cell = f"${result.long_stats.total_pnl:+,.0f}" if long_trades else "N/A"
+        short_cell = f"${result.short_stats.total_pnl:+,.0f}" if short_trades else "N/A"
+        if strategy_name == "dip_short":
+            long_cell = "-"
+        elif strategy_name == "dip_long":
+            short_cell = "-"
+        total_bad += bad_ticks
+
         results_table.add_row(
-            name[:25],
+            f"{name[:20]} {address[:4]}..{address[-4:]}",
             str(result.num_trades),
             f"{result.win_rate:.1f}%",
             f"[{gross_color}]{gross_ret:+.1f}%[/{gross_color}]",
             f"[{net_color}]{net_ret:+.1f}%[/{net_color}]",
             f"{result.max_drawdown_pct:.1f}%",
-            f"${result.long_stats.total_pnl:+.0f}",
-            f"${result.short_stats.total_pnl:+.0f}" if result.short_stats.num_trades > 0 else "N/A",
+            long_cell,
+            short_cell,
+            str(bad_ticks) if bad_ticks else "",
         )
 
         total_trades += result.num_trades
@@ -270,6 +317,11 @@ def run_backtest(
 
     console.print(f"\n[bold]Totals:[/bold] {total_trades} trades, "
                   f"Gross PnL: ${total_pnl_gross:+,.0f}, Net PnL: ${total_pnl_net:+,.0f}")
+    if raw:
+        console.print("[yellow]--raw: bad ticks were kept.[/yellow]")
+    else:
+        console.print(f"[dim]Bad ticks replaced: {total_bad} bars "
+                      f"(price > 3x or < 1/3 of the 5-bar median close). Use --raw to keep them.[/dim]")
 
     if save:
         console.print("[green]Results saved to database[/green]")

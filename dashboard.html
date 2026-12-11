@@ -25,17 +25,17 @@
                 </div>
                 <div>
                     <h1 class="text-xl font-bold text-slate-900">Trading Dashboard</h1>
-                    <p class="text-slate-500 text-sm">Solana on-chain · giờ Việt Nam (UTC+7)</p>
+                    <p class="text-slate-500 text-sm">Solana on-chain · all times UTC · <span class="font-semibold text-amber-700">Paper trading only, no orders are sent</span></p>
                     <p class="text-slate-400 text-xs">Data powered by Coingecko API / On-chain data provided by GeckoTerminal</p>
                 </div>
             </div>
             <div class="flex items-center gap-4">
                 <div class="relative">
-                    <input id="search" type="text" placeholder="Tìm cặp..." class="bg-white border border-slate-300 text-slate-900 px-4 py-2 rounded-lg w-56 focus:outline-none focus:ring-2 focus:ring-sky-600">
+                    <input id="search" type="text" placeholder="Search pairs..." class="bg-white border border-slate-300 text-slate-900 px-4 py-2 rounded-lg w-56 focus:outline-none focus:ring-2 focus:ring-sky-600">
                     <i class="fas fa-search absolute right-3 top-3 text-slate-400"></i>
                 </div>
                 <div class="flex items-center gap-2 text-sm">
-                    <span id="live-label" class="text-slate-500">Đang nối</span>
+                    <span id="live-label" class="text-slate-500">Connecting</span>
                     <span id="live-dot" class="w-3 h-3 rounded-full bg-amber-400"></span>
                 </div>
             </div>
@@ -45,7 +45,7 @@
     <main class="max-w-[1600px] mx-auto p-4 grid grid-cols-1 lg:grid-cols-4 gap-4">
         <aside class="lg:col-span-1 bg-white border border-slate-200 rounded-xl p-4">
             <div class="flex items-center justify-between mb-3">
-                <h2 class="text-lg font-semibold text-slate-900">Cặp giao dịch</h2>
+                <h2 class="text-lg font-semibold text-slate-900">Pairs</h2>
                 <span id="pair-count" class="bg-sky-100 text-sky-800 px-3 py-1 rounded-full text-sm">0</span>
             </div>
             <div id="pair-list" class="space-y-2 max-h-[calc(100vh-9rem)] overflow-y-auto pr-1"></div>
@@ -63,20 +63,20 @@
                                 <span id="change" class="ml-2 text-sm text-slate-500">—</span>
                             </div>
                             <div class="text-sm text-slate-500">
-                                <span>Cao 24h </span><span id="high" class="text-slate-800">—</span>
+                                <span>24h High </span><span id="high" class="text-slate-800">—</span>
                                 <span class="mx-2">|</span>
-                                <span>Thấp 24h </span><span id="low" class="text-slate-800">—</span>
+                                <span>24h Low </span><span id="low" class="text-slate-800">—</span>
                             </div>
                         </div>
                     </div>
                     <div class="flex flex-col items-end gap-3">
                         <div class="flex gap-2 text-sm">
                             <div class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-                                <div class="text-slate-500">Thanh khoản</div>
+                                <div class="text-slate-500">Liquidity</div>
                                 <div id="reserve" class="font-semibold text-slate-900">—</div>
                             </div>
                             <div class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-                                <div class="text-slate-500">KL 24h</div>
+                                <div class="text-slate-500">24h Volume</div>
                                 <div id="volume24" class="font-semibold text-slate-900">—</div>
                             </div>
                         </div>
@@ -85,17 +85,17 @@
                 </div>
 
                 <div id="signal-box" class="mb-3 rounded-lg bg-slate-50 border border-slate-200 px-3 py-3 text-sm text-slate-700">
-                    Đang tính Dip Desk...
+                    Computing Dip Desk...
                 </div>
                 <div class="mb-3">
-                    <h3 class="text-sm font-semibold text-slate-800 mb-2">Tín hiệu đã lưu</h3>
+                    <h3 class="text-sm font-semibold text-slate-800 mb-2">Saved signals</h3>
                     <div id="signal-list" class="space-y-2 max-h-40 overflow-y-auto"></div>
                 </div>
 
                 <div class="flex flex-wrap gap-4 text-xs text-slate-600 mb-3">
                     <span class="flex items-center gap-2"><i class="w-3 h-0.5 bg-amber-600 inline-block"></i> EMA 20 <b id="ema20" class="text-amber-700">—</b></span>
                     <span class="flex items-center gap-2"><i class="w-3 h-0.5 bg-sky-700 inline-block"></i> EMA 50 <b id="ema50" class="text-sky-800">—</b></span>
-                    <span class="flex items-center gap-2"><i class="w-3 h-0.5 bg-violet-600 inline-block"></i> VWAP phiên <b id="vwap" class="text-violet-700">—</b></span>
+                    <span class="flex items-center gap-2"><i class="w-3 h-0.5 bg-violet-600 inline-block"></i> Session VWAP (UTC) <b id="vwap" class="text-violet-700">—</b></span>
                     <span class="text-slate-500" id="hover-ohlc"></span>
                 </div>
 
@@ -107,17 +107,17 @@
             </div>
 
             <div class="bg-white border border-slate-200 rounded-xl p-4">
-                <h2 class="text-lg font-semibold mb-3 text-slate-900">Nến gần nhất</h2>
+                <h2 class="text-lg font-semibold mb-3 text-slate-900">Latest candles</h2>
                 <div class="overflow-x-auto">
                     <table class="w-full text-sm">
                         <thead>
                             <tr class="text-slate-500 text-left border-b border-slate-200">
-                                <th class="pb-2 pr-3">Thời gian</th>
-                                <th class="pb-2 pr-3 text-right">Mở</th>
-                                <th class="pb-2 pr-3 text-right">Cao</th>
-                                <th class="pb-2 pr-3 text-right">Thấp</th>
-                                <th class="pb-2 pr-3 text-right">Đóng</th>
-                                <th class="pb-2 text-right">Khối lượng</th>
+                                <th class="pb-2 pr-3">Time (UTC)</th>
+                                <th class="pb-2 pr-3 text-right">Open</th>
+                                <th class="pb-2 pr-3 text-right">High</th>
+                                <th class="pb-2 pr-3 text-right">Low</th>
+                                <th class="pb-2 pr-3 text-right">Close</th>
+                                <th class="pb-2 text-right">Volume</th>
                             </tr>
                         </thead>
                         <tbody id="candle-rows"></tbody>
@@ -130,8 +130,8 @@
     <script>
         const PAIRS = [
             { symbol: "BTC", label: "cbBTC/USDC", name: "Coinbase BTC" },
-            { symbol: "ETH", label: "WETH/SOL", name: "Wrapped ETH · giá USD" },
-            { symbol: "SOL", label: "SOL/USDC", name: "Solana · pool thanh khoản lớn nhất" }
+            { symbol: "ETH", label: "WETH/SOL", name: "Wrapped ETH · USD price" },
+            { symbol: "SOL", label: "SOL/USDC", name: "Solana · deepest pool" }
         ];
         const TIMEFRAMES = [
             { id: "5m", label: "5m" },
@@ -140,7 +140,8 @@
             { id: "4h", label: "4h" },
             { id: "1d", label: "1D" }
         ];
-        const TZ = "Asia/Ho_Chi_Minh";
+        const TZ = "UTC";
+        const LOCALE = "en-US";
 
         const quotes = new Map();
         const state = {
@@ -204,19 +205,19 @@
                 : tickMarkType === 1
                     ? { month: "2-digit", year: "numeric" }
                     : tickMarkType === 2
-                        ? { day: "2-digit", month: "2-digit" }
-                        : { hour: "2-digit", minute: "2-digit", hour12: false };
-            return new Intl.DateTimeFormat("vi-VN", { timeZone: TZ, ...opt }).format(date);
+                        ? { day: "2-digit", month: "short" }
+                        : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+            return new Intl.DateTimeFormat(LOCALE, { timeZone: TZ, ...opt }).format(date);
         }
 
         function formatStamp(time) {
-            return new Intl.DateTimeFormat("vi-VN", {
+            return new Intl.DateTimeFormat(LOCALE, {
                 timeZone: TZ,
                 day: "2-digit",
-                month: "2-digit",
+                month: "short",
                 hour: "2-digit",
                 minute: "2-digit",
-                hour12: false
+                hourCycle: "h23"
             }).format(new Date(Number(time) * 1000));
         }
 
@@ -241,7 +242,7 @@
             let cumV = 0;
             let session = null;
             for (let i = 0; i < bars.length; i++) {
-                const key = Math.floor((bars[i].time + 7 * 3600) / 86400);
+                const key = Math.floor(bars[i].time / 86400);
                 if (key !== session) {
                     session = key;
                     cumPv = 0;
@@ -266,8 +267,8 @@
         function setLive(mode) {
             const styles = {
                 live: ["bg-green-500 animate-pulse", "On-chain"],
-                poll: ["bg-amber-400", "Đang tải"],
-                down: ["bg-red-500", "Mất kết nối"]
+                poll: ["bg-amber-400", "Loading"],
+                down: ["bg-red-500", "Disconnected"]
             };
             const [dot, label] = styles[mode];
             els.liveDot.className = "w-3 h-3 rounded-full " + dot;
@@ -288,7 +289,7 @@
 
         const chartHost = document.getElementById("chart");
         if (!window.LightweightCharts) {
-            showStatus("Không tải được Lightweight Charts. Kiểm tra mạng rồi tải lại trang.");
+            showStatus("Could not load Lightweight Charts. Check your connection and reload the page.");
         }
         const chart = LightweightCharts.createChart(chartHost, {
             width: chartHost.clientWidth,
@@ -303,7 +304,7 @@
                 rightOffset: 8,
                 tickMarkFormatter: (time, tickMarkType) => formatTick(time, tickMarkType)
             },
-            localization: { locale: "vi-VN", timeFormatter: (time) => formatStamp(time) },
+            localization: { locale: LOCALE, timeFormatter: (time) => formatStamp(time) },
             crosshair: { mode: LightweightCharts.CrosshairMode.Normal }
         });
         const candleSeries = chart.addCandlestickSeries({
@@ -621,7 +622,7 @@
                     { price: signal.entry, color: "#0f172a", title: "Entry", style: 0 },
                     { price: signal.plus1r, color: "#b45309", title: "+1R", style: 2 },
                     { price: signal.stopLoss, color: "#b91c1c", title: signal.trailing ? "Trail" : "SL", style: signal.trailing ? 0 : 2 },
-                    { price: signal.breakeven, color: "#0369a1", title: "Hòa vốn", style: 2 }
+                    { price: signal.breakeven, color: "#0369a1", title: "Breakeven", style: 2 }
                 ];
             for (const level of levels) {
                 if (!Number.isFinite(level.price)) continue;
@@ -665,7 +666,7 @@
                         origin: snapBarTime(formed),
                         lo: signal.fvg.lo,
                         hi: signal.fvg.hi,
-                        label: `Vùng ${kind} 1h`
+                        label: `${kind} zone 1h`
                     });
                 }
                 const frameKey = state.symbol + "|" + state.interval + "|" + signal.entryTime;
@@ -681,21 +682,21 @@
         function renderSignal(signal) {
             els.signal.replaceChildren();
             if (!signal) {
-                els.signal.textContent = "Đang tính Dip Desk...";
+                els.signal.textContent = "Computing Dip Desk...";
                 return;
             }
             const title = document.createElement("div");
             title.className = "font-semibold mb-2";
             if (!signal.active) {
-                title.textContent = "Dip Desk · không có lệnh đang mở";
+                title.textContent = "Dip Desk · no open trade";
                 els.signal.appendChild(title);
                 const detail = document.createElement("div");
                 detail.className = "text-slate-500";
                 detail.textContent = signal.lastExitReason === "manual"
-                    ? "Đã đóng lệnh paper. Đang chờ nến 15 phút sau thỏa điều kiện mới. Cùng một vùng FVG không vào lại trong 14 ngày."
+                    ? "Paper trade closed. Waiting for a later 15m candle to meet the entry rules. The same FVG cannot be entered again for 14 days."
                     : signal.lastExitTime
-                    ? `Lệnh gần nhất đã thoát (${signal.lastExitReason || "exit"}) lúc ${formatStamp(Date.parse(signal.lastExitTime) / 1000)}`
-                    : "Chưa có tín hiệu trong cửa sổ nến vừa tính.";
+                    ? `Last trade exited (${signal.lastExitReason || "exit"}) at ${formatStamp(Date.parse(signal.lastExitTime) / 1000)}`
+                    : "No signal in the candles just evaluated.";
                 els.signal.appendChild(detail);
                 return;
             }
@@ -703,8 +704,8 @@
             const head = document.createElement("div");
             head.className = "flex flex-wrap items-center justify-between gap-2 mb-2";
             title.className = "font-semibold";
-            title.textContent = long ? "Dip Desk Long · đang mở" : "Dip Desk Short · đang mở (paper)";
-            if (!signal.applied) title.textContent += " · đã ẩn trên chart";
+            title.textContent = long ? "Dip Desk Long · open (paper)" : "Dip Desk Short · open (paper)";
+            if (!signal.applied) title.textContent += " · hidden on chart";
             head.appendChild(title);
             if (signal.id && !signal.closed) {
                 const actions = document.createElement("div");
@@ -712,12 +713,12 @@
                 const close = document.createElement("button");
                 close.type = "button";
                 close.className = "px-3 py-1 rounded-lg border border-red-300 bg-white text-sm text-red-700 hover:bg-red-50";
-                close.textContent = "Đóng lệnh";
+                close.textContent = "Close trade";
                 close.addEventListener("click", () => closeSignal(signal.id));
                 const button = document.createElement("button");
                 button.type = "button";
                 button.className = "px-3 py-1 rounded-lg border border-slate-300 bg-white text-sm hover:bg-slate-50";
-                button.textContent = signal.applied ? "Hủy tín hiệu" : "Áp dụng lại";
+                button.textContent = signal.applied ? "Dismiss" : "Show again";
                 button.addEventListener("click", () => setApplied(signal.id, !signal.applied));
                 actions.append(close, button);
                 head.appendChild(actions);
@@ -733,10 +734,10 @@
                 ]
                 : [
                     ["Entry", signal.entry, "text-slate-900"],
-                    ["SL ban đầu", signal.initialStop, "text-red-700"],
-                    [signal.trailing ? "Trail" : "Stop hiện tại", signal.stopLoss, "text-red-800"],
-                    ["Mốc +1R", signal.plus1r, "text-amber-800"],
-                    ["Hòa vốn", signal.breakeven, "text-sky-800"]
+                    ["Initial SL", signal.initialStop, "text-red-700"],
+                    [signal.trailing ? "Trailing stop" : "Current stop", signal.stopLoss, "text-red-800"],
+                    ["+1R milestone", signal.plus1r, "text-amber-800"],
+                    ["Breakeven", signal.breakeven, "text-sky-800"]
                 ];
             for (const [label, value, color] of chips) {
                 const chip = document.createElement("div");
@@ -754,11 +755,11 @@
             const note = document.createElement("div");
             note.className = "text-xs text-slate-500 mt-2";
             const fvgNote = signal.fvg
-                ? ` Đang test ${signal.fvg.type || "FVG"} ${formatPrice(signal.fvg.lo)} – ${formatPrice(signal.fvg.hi)}.`
+                ? ` Testing ${signal.fvg.type || "FVG"} ${formatPrice(signal.fvg.lo)} – ${formatPrice(signal.fvg.hi)}.`
                 : "";
             note.textContent = (long
-                ? `Vào lúc ${formatStamp(Date.parse(signal.entryTime) / 1000)}. Long chốt đúng một mức, bằng 2R.`
-                : `Vào lúc ${formatStamp(Date.parse(signal.entryTime) / 1000)}. Short không có TP cố định. Chạm +1R thì dời stop về hòa vốn, sau đó trailing cách 1R, giữ tối đa 5 ngày.`)
+                ? `Entered ${formatStamp(Date.parse(signal.entryTime) / 1000)} UTC. Long takes profit at a single level, 2R.`
+                : `Entered ${formatStamp(Date.parse(signal.entryTime) / 1000)} UTC. Short has no fixed TP. At +1R the stop moves to breakeven, then trails 1R behind the best low. Max hold 5 days.`)
                 + fvgNote;
             els.signal.appendChild(note);
         }
@@ -769,7 +770,7 @@
             if (!rows.length) {
                 const empty = document.createElement("div");
                 empty.className = "text-xs text-slate-500";
-                empty.textContent = "Chưa có tín hiệu được lưu cho cặp này.";
+                empty.textContent = "No saved signals for this pair yet.";
                 els.saved.appendChild(empty);
                 return;
             }
@@ -788,10 +789,10 @@
                 button.className = "px-2 py-1 rounded-md border text-xs "
                     + (row.applied ? "border-sky-700 bg-sky-50 text-sky-800" : "border-slate-300 bg-white text-slate-700");
                 if (row.closed) {
-                    button.textContent = "Đã đóng";
+                    button.textContent = "Closed";
                     button.disabled = true;
                 } else {
-                    button.textContent = row.applied ? "Đang hiện · Hủy" : "Áp dụng";
+                    button.textContent = row.applied ? "Shown · Dismiss" : "Show";
                     button.addEventListener("click", () => setApplied(row.id, !row.applied));
                 }
                 item.append(text, button);
@@ -844,7 +845,7 @@
             } catch (error) {
                 if (symbol !== state.symbol) return;
                 state.signal = null;
-                els.signal.textContent = error.message || "Không tính được tín hiệu";
+                els.signal.textContent = error.message || "Could not compute the signal";
             }
         }
 
@@ -1004,7 +1005,7 @@
             const gen = ++state.loadGen;
             state.signal = null;
             renderSignal(null);
-            showStatus("Đang tải nến...");
+            showStatus("Loading candles...");
             try {
                 const bars = await fetchJson(`/api/klines?symbol=${state.symbol}&interval=${state.interval}&limit=500`);
                 if (gen !== state.loadGen) return;
@@ -1015,7 +1016,7 @@
                 loadSignal();
             } catch (error) {
                 if (gen !== state.loadGen) return;
-                showStatus(error.message || "Không tải được nến");
+                showStatus(error.message || "Could not load candles");
                 setLive("down");
             }
         }
@@ -1087,7 +1088,7 @@
 
         loadQuotes()
             .then(() => reloadChart())
-            .catch((error) => showStatus(error.message || "Không tải được giá"));
+            .catch((error) => showStatus(error.message || "Could not load prices"));
     </script>
 </body>
 </html>

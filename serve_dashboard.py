@@ -37,13 +37,13 @@ POOLS = {
         "symbol": "ETH",
         "address": "HktfL7iwGKT5QHjywQkcDnZXScoh811k7akrMZJkCcEF",
         "label": "WETH/SOL",
-        "name": "Wrapped ETH · giá USD",
+        "name": "Wrapped ETH · USD price",
     },
     "SOL": {
         "symbol": "SOL",
         "address": "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE",
         "label": "SOL/USDC",
-        "name": "Solana · pool thanh khoản lớn nhất",
+        "name": "Solana · deepest pool",
     },
 }
 _signal_cache: dict[str, tuple[float, dict]] = {}
