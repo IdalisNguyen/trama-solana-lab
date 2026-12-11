@@ -439,6 +439,7 @@ class CoingeckoClient:
         aggregate: int = 4,
         max_candles: int = 5000,
         min_timestamp: int | None = None,
+        until_timestamp: int | None = None,
         drop_last_candle: bool = True,
     ) -> PoolOHLCV:
         """
@@ -451,13 +452,14 @@ class CoingeckoClient:
             aggregate: Aggregation factor (default: 4 for 4h candles)
             max_candles: Maximum candles to fetch
             min_timestamp: Stop fetching when reaching this timestamp
+            until_timestamp: First page starts before this time, so later bars are excluded
             drop_last_candle: Drop the still-forming candle (default: True)
 
         Returns:
             PoolOHLCV with all fetched data
         """
         all_data: list[OHLCVDataPoint] = []
-        before_timestamp: int | None = None
+        before_timestamp: int | None = until_timestamp
 
         while len(all_data) < max_candles:
             try:
@@ -512,6 +514,7 @@ class CoingeckoClient:
         network: str = "solana",
         max_candles: int = 50000,
         min_timestamp: int | None = None,
+        until_timestamp: int | None = None,
         drop_last_candle: bool = True,
     ) -> PoolOHLCV:
         """
@@ -524,13 +527,14 @@ class CoingeckoClient:
             network: Network name (default: solana)
             max_candles: Maximum candles to fetch
             min_timestamp: Stop fetching when reaching this timestamp
+            until_timestamp: First page starts before this time, so later bars are excluded
             drop_last_candle: Drop the still-forming candle (default: True)
 
         Returns:
             PoolOHLCV with all fetched data
         """
         all_data: list[OHLCVDataPoint] = []
-        before_timestamp: int | None = None
+        before_timestamp: int | None = until_timestamp
 
         while len(all_data) < max_candles:
             try:
@@ -584,6 +588,7 @@ class CoingeckoClient:
         network: str = "solana",
         max_candles: int = 1000,
         min_timestamp: int | None = None,
+        until_timestamp: int | None = None,
         drop_last_candle: bool = True,
     ) -> PoolOHLCV:
         """
@@ -594,13 +599,14 @@ class CoingeckoClient:
             network: Network name (default: solana)
             max_candles: Maximum candles to fetch
             min_timestamp: Stop fetching when reaching this timestamp
+            until_timestamp: First page starts before this time, so later bars are excluded
             drop_last_candle: Drop the still-forming candle (default: True)
 
         Returns:
             PoolOHLCV with all fetched data
         """
         all_data: list[OHLCVDataPoint] = []
-        before_timestamp: int | None = None
+        before_timestamp: int | None = until_timestamp
 
         while len(all_data) < max_candles:
             try:

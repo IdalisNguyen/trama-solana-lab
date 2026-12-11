@@ -56,22 +56,26 @@ python -m lab init
 ### Basic Usage
 
 ```bash
-# Fetch pool universe (top 30 by volume/liquidity)
-python -m lab universe fetch --top 30 --save
+# Load the pinned pools in universe/pools.txt.
+# The daily Coingecko top-30 changes, so this list is the published universe.
+python -m lab universe load
 
-# Fetch 180 days of all timeframes (15m, 1h, 4h, 1d)
-python -m lab fetch ohlcv --all --days 180 --tf all
+# Candles for those pools, 2026-05-01 through 2026-12-10 UTC.
+python -m lab fetch ohlcv --pinned --from 2026-05-01 --to 2026-12-10 --tf all
 
-# Run backtest with Dip Desk Long strategy.
-# Defaults are --fee 30 --slippage 30 (30 bps fee + 30 bps slippage each side).
+# Dip Desk Long. Defaults are --fee 30 --slippage 30
+# (30 bps fee + 30 bps slippage each side). --pinned uses the same dates.
 # Leave off --save until you want the run stored.
-python -m lab backtest run --all --strategy dip_long
+python -m lab backtest run --pinned --from 2026-05-01 --to 2026-12-10 --strategy dip_long
 
 # Same window, paper shorts. Spot DEX cannot short, so this never sends an order.
-python -m lab backtest run --all --strategy dip_short
+python -m lab backtest run --pinned --from 2026-05-01 --to 2026-12-10 --strategy dip_short
+
+# Optional: today's liquid pools, which will not match the published numbers.
+python -m lab universe fetch --top 30 --save
 
 # Or with the EMA crossover example
-python -m lab backtest run --all --strategy ema_cross
+python -m lab backtest run --pinned --strategy ema_cross
 
 # Generate signals with Dip Desk Long strategy
 python -m lab signals generate --all --strategy dip_long
@@ -80,7 +84,7 @@ python -m lab signals generate --all --strategy dip_long
 python -m lab quote check <TOKEN_MINT> <CANDLE_PRICE> --amount 1000 --decimals 8
 ```
 
-`dip_short` is paper-only. Both commands print one row per pool and a totals line. On a database that has finished the fetch above, 9 of the 30 pools have fewer than 100 stored 15m bars and are skipped. The totals, and why the short total is not an edge, are in [Results](#results--limitations).
+`dip_short` is paper-only. Both backtests print one row per pinned pool and a totals line. The published totals are in [Results](#results--limitations).
 
 ### Dashboard
 
@@ -100,7 +104,8 @@ The server listens on localhost only. It serves the chart and the `/api/klines`,
 | Command | Description |
 |---------|-------------|
 | `lab init` | Initialize the database |
-| `lab universe fetch` | Fetch pools from Coingecko megafilter |
+| `lab universe load` | Load the pinned pools in `universe/pools.txt` |
+| `lab universe fetch` | Fetch today's pools from Coingecko megafilter |
 | `lab universe list` | List pools in local database |
 | `lab fetch ohlcv` | Fetch OHLCV data for pools |
 | `lab fetch status` | Show data status per pool |
@@ -120,7 +125,7 @@ Based on the author's own trading rules, re-implemented from scratch.
 **Entry Conditions (all must be true):**
 1. **Dip Band**: Price is 3-5% below the 7-day high (168 1h bars)
 2. **15m Trigger**: VWAP reclaim OR higher low pattern on 15m
-3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal and the trade enters on the close of that 15m candle (`entry_mode = "immediate"`, the default). An optional `"retest"` mode waits for a later 15m close that retests the same FVG after price has closed back outside it. It can also expire after N bars and re-check the dip/rally conditions on the entry bar. In our backtests (21 Solana pools with stored history, 2026) the retest mode did not improve results.
+3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal and the trade enters on the close of that 15m candle (`entry_mode = "immediate"`, the default). An optional `"retest"` mode waits for a later 15m close that retests the same FVG after price has closed back outside it. It can also expire after N bars and re-check the dip/rally conditions on the entry bar. On the pinned pools in `universe/pools.txt`, over 2026-05-01 to 2026-12-10, the retest mode did not improve results.
 4. **No Falling Knife**: 24h price change >= -2%
 
 **Exit Rules:**
@@ -135,7 +140,7 @@ Based on the author's own trading rules, re-implemented from scratch.
 **Entry Conditions (all must be true):**
 1. **Rally**: Price is >= 3% above the 7-day low
 2. **15m Trigger**: VWAP loss OR lower high pattern on 15m
-3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal and the trade enters on the close of that 15m candle (`entry_mode = "immediate"`, the default). An optional `"retest"` mode waits for a later 15m close that retests the same FVG after price has closed back outside it. It can also expire after N bars and re-check the dip/rally conditions on the entry bar. In our backtests (21 Solana pools with stored history, 2026) the retest mode did not improve results.
+3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal and the trade enters on the close of that 15m candle (`entry_mode = "immediate"`, the default). An optional `"retest"` mode waits for a later 15m close that retests the same FVG after price has closed back outside it. It can also expire after N bars and re-check the dip/rally conditions on the entry bar. On the pinned pools in `universe/pools.txt`, over 2026-05-01 to 2026-12-10, the retest mode did not improve results.
 4. **4h Trend**: Price < EMA50 on 4h
 5. **Daily Trend**: Price < EMA20 on 1d (or EMA unavailable)
 
@@ -219,63 +224,62 @@ The strategies were originally designed for CEX (BTC/ETH on BingX). These adapta
 
 ### Effective Backtest Window
 
-All timeframes are paginated to fetch full history (use `--days N` to control). The effective backtest window depends on pool age and Coingecko's data availability. The system logs the actual date range when running backtests.
+The published run is `universe/pools.txt` from 2026-05-01 through 2026-12-10 UTC. `--pinned` applies that window. A pool whose Coingecko history starts later uses its first bar inside the window. Bars after 2026-12-10 are ignored, so a fetch on a later day still covers the same dates.
 
 ## Results / Limitations
 
-These numbers are a fresh `immediate` run on the pools the setup above creates: `universe fetch --top 30` (24h volume, liquidity from $100k to $500M), then 180 days of candles. Of the 30 stored pools, 21 have at least 100 fifteen-minute bars. Capital is $1,000 per pool. Gross PnL ignores trading costs. Net PnL includes them. Profit factor is winning dollars divided by losing dollars on that net PnL.
+These numbers are an `immediate` run of the commands in Quick Start: `universe load`, then `fetch ohlcv --pinned --from 2026-05-01 --to 2026-12-10`, then `backtest run --pinned` on those dates. All 21 pinned pools have enough bars. Capital is $1,000 per pool. Gross PnL ignores trading costs. Net PnL includes them. Profit factor is winning dollars divided by losing dollars on that net PnL.
 
 Long has no edge. Short is about break-even after a 10 bps per side cost, once one pool whose paper size cannot be filled is set aside.
 
 The CLI default is `--fee 30 --slippage 30`: 30 bps of fee plus 30 bps of base slippage on the entry, and the same again on the exit. That is 60 bps per side before the liquidity add-on, about 120 bps round trip. Base slippage also grows by `0.5 * trade size / pool liquidity`. The cheaper run below is `--fee 10 --slippage 0`.
 
-On this database the default-cost commands finish with:
+At the default cost the commands finish with:
 
 ```text
-dip_long:  Totals: 484 trades, Gross PnL: $+252, Net PnL: $-5,009
-dip_short: Totals: 780 trades, Gross PnL: $+43,133, Net PnL: $+17,119
+dip_long:  Totals: 574 trades, Gross PnL: $-776, Net PnL: $-6,422
+dip_short: Totals: 888 trades, Gross PnL: $+43,743, Net PnL: $+16,270
 ```
 
-SKHY/USDC is 29 of those short trades: gross +$41,215, net +$23,303 at the default cost, and net +$29,387 at 10 bps per side. The size compounds from $1,000 into a position that pool cannot take. Every other pool loses money on the short after the default cost (median about −$315).
+SKHY/USDC is 29 of those short trades: gross +$41,215, net +$22,940 at the default cost, and net +$28,868 at 10 bps per side. The size compounds from $1,000 into a position that pool cannot take. Its first stored bar is 2026-09-01. Every other pinned pool loses on the short after the default cost (median about −$305).
 
 ### Default 60 bps per side
 
 | Set | Side | Trades | Gross | Net | Profit factor |
 |-----|------|--------|-------|-----|---------------|
-| 21 pools | Long | 484 | +$252 | −$5,009 | 0.49 |
-| 21 pools | Short | 780 | +$43,133 | +$17,119 | 1.59 |
-| 20 pools, SKHY removed | Short | 751 | +$1,919 | −$6,184 | 0.52 |
+| 21 pinned pools | Long | 574 | −$776 | −$6,422 | 0.42 |
+| 21 pinned pools | Short | 888 | +$43,743 | +$16,270 | 1.54 |
+| 20 pools, SKHY removed | Long | 559 | −$478 | −$6,004 | 0.44 |
+| 20 pools, SKHY removed | Short | 859 | +$2,528 | −$6,670 | 0.52 |
 
 ### 10 bps per side (`--fee 10 --slippage 0`)
 
-Gross is the same as the table above. Net:
-
 | Set | Side | Trades | Gross | Net | Profit factor |
 |-----|------|--------|-------|-----|---------------|
-| 21 pools | Long | 484 | +$252 | −$1,225 | 0.85 |
-| 20 pools, SKHY removed | Long | 469 | +$550 | −$902 | — |
-| 21 pools | Short | 780 | +$43,133 | +$28,862 | 2.04 |
-| 20 pools, SKHY removed | Short | 751 | +$1,919 | −$525 | — |
+| 21 pinned pools | Long | 574 | −$776 | −$2,389 | 0.75 |
+| 20 pools, SKHY removed | Long | 559 | −$478 | −$2,066 | 0.77 |
+| 21 pinned pools | Short | 888 | +$43,743 | +$28,490 | 1.97 |
+| 20 pools, SKHY removed | Short | 859 | +$2,528 | −$378 | 0.97 |
 
-The 20-pool short net of −$525 is the break-even result. The 21-pool short profit factor above 1 is the SKHY fills. A dash means that profit factor was not re-summed; the net is the 21-pool net minus SKHY.
+The 20-pool short net of −$378, profit factor 0.97, is the break-even result. The 21-pool short profit factor above 1 is the SKHY fills.
 
 ### Dashboard pools (cbBTC/USDC, WETH/SOL, SOL/USDC)
 
-These three are the chart. Same rules.
+These three are in the pinned list and on the chart. Same window and rules.
 
 Default 60 bps per side:
 
 | Side | Trades | Gross | Net | Profit factor |
 |------|--------|-------|-----|---------------|
-| Long | 62 | +$178 | −$537 | 0.55 |
-| Short | 100 | +$534 | −$634 | 0.63 |
+| Long | 74 | −$80 | −$844 | 0.40 |
+| Short | 117 | +$885 | −$586 | 0.70 |
 
 10 bps per side:
 
 | Side | Trades | Gross | Net | Profit factor |
 |------|--------|-------|-----|---------------|
-| Long | 62 | +$178 | +$34 | 1.04 |
-| Short | 100 | +$534 | +$283 | 1.19 |
+| Long | 74 | −$80 | −$236 | 0.79 |
+| Short | 117 | +$885 | +$557 | 1.31 |
 
 Retest entry did not beat immediate entry on this history, so the default stays `immediate`. The sample is small and the pools move together. The track does not require a profitable backtest.
 
@@ -298,6 +302,7 @@ trama-solana-lab/
 ├── tests/               # pytest tests
 ├── serve_dashboard.py   # Local chart server (127.0.0.1:8765)
 ├── dashboard.html       # Chart page
+├── universe/pools.txt   # Pinned pool addresses for the published backtest
 ├── docker-compose.yml   # PostgreSQL setup
 ├── pyproject.toml       # Package configuration
 └── .env.example         # Environment template
