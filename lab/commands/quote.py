@@ -111,6 +111,13 @@ async def _get_quote(
             console.print(f"[red]Error: {e}[/red]")
 
 
+def _fmt_price(value: float) -> str:
+    """Two decimals for prices >= 1, eight significant digits below."""
+    if abs(value) >= 1:
+        return f"${value:,.2f}"
+    return f"${value:.8g}"
+
+
 async def _check_execution(
     token_mint: str,
     candle_price: float,
@@ -138,12 +145,12 @@ async def _check_execution(
         table.add_column("Value", justify="right")
 
         table.add_row("Direction", result.get("direction", "entry"))
-        table.add_row("Candle Price", f"${result['candle_price']:.8f}")
+        table.add_row("Candle Price", _fmt_price(result["candle_price"]))
         table.add_row("Token Decimals", str(decimals))
 
         if result.get("jupiter_price") is not None:
-            table.add_row("Jupiter Price", f"${result['jupiter_price']:.8f}")
-            table.add_row("Price Difference", f"{result['price_diff_pct']:+.4f}%")
+            table.add_row("Jupiter Price", _fmt_price(result["jupiter_price"]))
+            table.add_row("Price Difference", f"{result['price_diff_pct']:+.2f}%")
             table.add_row("Price Impact", f"{result['price_impact_pct']:.4f}%")
 
             executable = result["is_executable"]

@@ -1,54 +1,20 @@
 """Signals command - generate and display trading signals."""
 
 
-import pandas as pd
 import typer
 from rich.console import Console
 from rich.table import Table
 
+from lab.commands.backtest import load_frame, load_mtf_data
 from lab.db import Candle, Pool, Signal, get_session, init_db
 from lab.strategy import (
     DipDeskLongStrategy,
     DipDeskShortStrategy,
     EMACrossStrategy,
-    MultiTimeframeData,
 )
 
 console = Console()
 app = typer.Typer(help="Generate and view signals")
-
-
-def load_mtf_data(session, pool_id: str) -> MultiTimeframeData | None:
-    """Load multi-timeframe data from database."""
-    dfs = {}
-
-    for tf in ["15m", "1h", "4h", "1d"]:
-        candles = session.query(Candle).filter(
-            Candle.pool_id == pool_id,
-            Candle.timeframe == tf,
-        ).order_by(Candle.timestamp.asc()).all()
-
-        if not candles:
-            return None
-
-        dfs[tf] = pd.DataFrame([
-            {
-                "timestamp": c.timestamp,
-                "open": float(c.open),
-                "high": float(c.high),
-                "low": float(c.low),
-                "close": float(c.close),
-                "volume": float(c.volume),
-            }
-            for c in candles
-        ])
-
-    return MultiTimeframeData(
-        df_15m=dfs["15m"],
-        df_1h=dfs["1h"],
-        df_4h=dfs["4h"],
-        df_1d=dfs["1d"],
-    )
 
 
 @app.command("generate")
@@ -118,17 +84,7 @@ def generate(
                     console.print(f"[yellow]Insufficient data ({len(candles)} candles)[/yellow]")
                     continue
 
-                df = pd.DataFrame([
-                    {
-                        "timestamp": c.timestamp,
-                        "open": float(c.open),
-                        "high": float(c.high),
-                        "low": float(c.low),
-                        "close": float(c.close),
-                        "volume": float(c.volume),
-                    }
-                    for c in candles
-                ])
+                df, _ = load_frame(candles)
 
                 prepared = strategy.prepare(df)
                 signals = strategy.generate_signals(prepared)

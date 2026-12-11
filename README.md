@@ -9,6 +9,10 @@ Trading & Financial Markets Track | Build window: 2026-12-01 to 2026-12-15
 
 ⚠️ **PAPER TRADING ONLY** – This software generates signals and backtests for research purposes. It does not place or execute any real trades. Short positions are simulated only (spot DEX cannot short).
 
+![Dashboard: an open Dip Desk paper short on cbBTC/USDC, with entry, initial stop, +1R milestone, breakeven and the tested FVG zone](docs/img/dashboard.png)
+
+*The local dashboard on Coingecko onchain candles for the cbBTC/USDC pool. An open Dip Desk paper short shows entry, stop, the +1R milestone and the 1h FVG zone it tested. Times are UTC.*
+
 ## Features
 
 - **Universe Selection**: Filter liquid Solana pools via Coingecko megafilter API
@@ -84,7 +88,7 @@ python -m lab signals generate --all --strategy dip_long
 python -m lab quote check <TOKEN_MINT> <CANDLE_PRICE> --amount 1000 --decimals 8
 ```
 
-`dip_short` is paper-only. Both backtests print one row per pinned pool and a totals line. The published totals are in [Results](#results--limitations).
+`dip_short` is paper-only. Both backtests print one row per pinned pool and a totals line. The `Bad ticks` column counts candles that were cleaned; add `--raw` to run on the uncleaned candles. The published totals are in [Results](#results--limitations).
 
 ### Dashboard
 
@@ -97,7 +101,7 @@ python serve_dashboard.py
 
 Open http://127.0.0.1:8765
 
-The server listens on localhost only. It serves the chart and the `/api/klines`, `/api/tickers`, `/api/signal`, and `/api/signals` routes. It does not serve the rest of the repository. `COINGECKO_API_KEY` in `.env` is required. The chart shows three pools: cbBTC/USDC, WETH/SOL (USD price), and the deepest SOL/USDC pool. A long shows entry, stop, and the 2R target. A short shows entry, the current trailing stop, and the +1R breakeven milestone. The FVG that the signal tested is drawn as a band across the chart. Hover a level to read it. Dismiss hides that drawing, and the saved list can show it again. Close ends that paper trade so the next scan can look for a new entry; the same FVG stays blocked for 14 days. Those rows are stored in the `dashboard_signals` table of the lab database. The `signals` table is still the backtest history.
+The server listens on localhost only. It serves the chart and the `/api/klines`, `/api/tickers`, `/api/signal`, and `/api/signals` routes. It does not serve the rest of the repository. `COINGECKO_API_KEY` in `.env` is required. The chart shows three pools: cbBTC/USDC, WETH/SOL (USD price), and the deepest SOL/USDC pool. All times are UTC, and the session VWAP resets at 00:00 UTC. A long shows entry, stop, and the 2R target. A short shows entry, the current trailing stop, and the +1R breakeven milestone. The FVG that the signal tested is drawn as a band across the chart. Hover a level to read it. Dismiss hides that drawing, and the saved list can show it again. Close ends that paper trade so the next scan can look for a new entry; the same FVG stays blocked for 14 days. Those rows are stored in the `dashboard_signals` table of the lab database. The `signals` table is still the backtest history.
 
 ## CLI Commands
 
@@ -196,6 +200,8 @@ The free Analyst key used for this demo expires on 2026-12-31, after the track p
    - Estimate real slippage and price impact for a given size
    - **No transactions are signed or sent**
 
+   ![Jupiter quote check for $1,000 of cbBTC against the Coingecko candle price](docs/img/quote_check.png)
+
 3. **Token Addresses**: Pool base/quote tokens are Solana SPL token addresses
 
 ## Design Decisions for DEX Port
@@ -209,6 +215,7 @@ The strategies were originally designed for CEX (BTC/ETH on BingX). These adapta
 | **Signal evaluation** | On closed 15m candles; entry = that close |
 | **VWAP volume** | Uses USD volume from Coingecko |
 | **Gap handling** | Gaps are preserved; strategy skips missing bars |
+| **Bad ticks** | Prices more than 3x away from the 5-bar median close are replaced (`lab/data_quality.py`); `--raw` keeps them. See [Bad ticks](#bad-ticks-in-onchain-candles) |
 | **Costs** | Each side pays `--fee` plus `--slippage` (CLI default 30 bps + 30 bps). A thin extra slippage is added when the trade is large versus pool liquidity |
 | **Short positions** | Paper-only (labeled in output) |
 | **Zone dedup** | Relative precision (not 4 decimals) for tiny-price tokens |
@@ -230,48 +237,48 @@ The published run is `universe/pools.txt` from 2026-05-01 through 2026-12-10 UTC
 
 These numbers are an `immediate` run of the commands in Quick Start: `universe load`, then `fetch ohlcv --pinned --from 2026-05-01 --to 2026-12-10`, then `backtest run --pinned` on those dates. All 21 pinned pools have enough bars. Capital is $1,000 per pool. Gross PnL ignores trading costs. Net PnL includes them. Profit factor is winning dollars divided by losing dollars on that net PnL.
 
-Long has no edge. Short is about break-even after a 10 bps per side cost, once one pool whose paper size cannot be filled is set aside.
+**Neither side has an edge after costs.** Long loses before costs. Short makes a small gross profit, and the default cost turns it into a loss. At 10 bps per side, short is break-even (profit factor 0.98).
 
 The CLI default is `--fee 30 --slippage 30`: 30 bps of fee plus 30 bps of base slippage on the entry, and the same again on the exit. That is 60 bps per side before the liquidity add-on, about 120 bps round trip. Base slippage also grows by `0.5 * trade size / pool liquidity`. The cheaper run below is `--fee 10 --slippage 0`.
 
 At the default cost the commands finish with:
 
 ```text
-dip_long:  Totals: 574 trades, Gross PnL: $-776, Net PnL: $-6,422
-dip_short: Totals: 888 trades, Gross PnL: $+43,743, Net PnL: $+16,270
+dip_long:  Totals: 575 trades, Gross PnL: $-548, Net PnL: $-6,238
+dip_short: Totals: 891 trades, Gross PnL: $+2,715, Net PnL: $-6,887
+Bad ticks replaced: 155 bars (price > 3x or < 1/3 of the 5-bar median close). Use --raw to keep them.
 ```
 
-SKHY/USDC is 29 of those short trades: gross +$41,215, net +$22,940 at the default cost, and net +$28,868 at 10 bps per side. The size compounds from $1,000 into a position that pool cannot take. Its first stored bar is 2026-09-01. Every other pinned pool loses on the short after the default cost (median about −$305).
+![dip_short backtest on the 21 pinned pools, default cost](docs/img/backtest_short.png)
 
-### Default 60 bps per side
+![dip_long backtest on the 21 pinned pools, default cost](docs/img/backtest_long.png)
 
-| Set | Side | Trades | Gross | Net | Profit factor |
-|-----|------|--------|-------|-----|---------------|
-| 21 pinned pools | Long | 574 | −$776 | −$6,422 | 0.42 |
-| 21 pinned pools | Short | 888 | +$43,743 | +$16,270 | 1.54 |
-| 20 pools, SKHY removed | Long | 559 | −$478 | −$6,004 | 0.44 |
-| 20 pools, SKHY removed | Short | 859 | +$2,528 | −$6,670 | 0.52 |
+| Cost per side | Side | Trades | Gross | Net | Profit factor |
+|---------------|------|--------|-------|-----|---------------|
+| 60 bps (default) | Long | 575 | −$548 | −$6,238 | 0.43 |
+| 60 bps (default) | Short | 891 | +$2,715 | −$6,887 | 0.53 |
+| 10 bps | Long | 575 | −$548 | −$2,172 | 0.77 |
+| 10 bps | Short | 891 | +$2,715 | −$288 | 0.98 |
 
-### 10 bps per side (`--fee 10 --slippage 0`)
+### Bad ticks in onchain candles
 
-| Set | Side | Trades | Gross | Net | Profit factor |
-|-----|------|--------|-------|-----|---------------|
-| 21 pinned pools | Long | 574 | −$776 | −$2,389 | 0.75 |
-| 20 pools, SKHY removed | Long | 559 | −$478 | −$2,066 | 0.77 |
-| 21 pinned pools | Short | 888 | +$43,743 | +$28,490 | 1.97 |
-| 20 pools, SKHY removed | Short | 859 | +$2,528 | −$378 | 0.97 |
+Two pinned pools contain single swaps at impossible prices. On MU/USDC, the 15m bar at 2026-12-08 13:30 UTC closes at 3,577,304 when the bars around it trade near 690. On SKHY/USDC, many bars have a wick down to between 0.0005 and 0.7 while the pool trades between 120 and 190. The next bar is back at the old price each time.
 
-The 20-pool short net of −$378, profit factor 0.97, is the break-even result. The 21-pool short profit factor above 1 is the SKHY fills.
+Left in, those prints decide the result. The short side showed a net profit of +$16,270 at the default cost, and SKHY/USDC alone made +$22,940 of it. MU/USDC showed a 205,271% max drawdown. None of those fills could have happened.
+
+`lab/data_quality.py` compares each open, high, low and close with the median close of the five bars around it. A price more than 3x above or below that median, or at or below zero, is replaced by the median. 155 bars change inside the window: 17 on MU/USDC and 138 on SKHY/USDC, across all four timeframes. No other pinned pool changes. The backtest table has a `Bad ticks` column per pool.
+
+The median uses the two bars after each bar. This is a cleaning step on stored history, not a signal input, and a live run would see the bad print when it happens. `--raw` turns cleaning off and reproduces the uncleaned totals (`dip_short` 888 trades, net +$16,270; `dip_long` 574 trades, net −$6,422).
 
 ### Dashboard pools (cbBTC/USDC, WETH/SOL, SOL/USDC)
 
-These three are in the pinned list and on the chart. Same window and rules.
+These three are in the pinned list and on the chart. Same window and rules. None of them has a bad tick.
 
 Default 60 bps per side:
 
 | Side | Trades | Gross | Net | Profit factor |
 |------|--------|-------|-----|---------------|
-| Long | 74 | −$80 | −$844 | 0.40 |
+| Long | 74 | −$80 | −$843 | 0.40 |
 | Short | 117 | +$885 | −$586 | 0.70 |
 
 10 bps per side:
@@ -281,7 +288,7 @@ Default 60 bps per side:
 | Long | 74 | −$80 | −$236 | 0.79 |
 | Short | 117 | +$885 | +$557 | 1.31 |
 
-Retest entry did not beat immediate entry on this history, so the default stays `immediate`. The sample is small and the pools move together. The track does not require a profitable backtest.
+Retest entry did not beat immediate entry on this history, so the default stays `immediate`. The sample is small and the pools move together. The pinned pools are pools that are liquid today, so pools that died during the window are not in the sample (survivorship bias). The track does not require a profitable backtest.
 
 ## Project Structure
 
