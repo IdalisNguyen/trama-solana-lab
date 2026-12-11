@@ -32,6 +32,7 @@ Trading & Financial Markets Track | Build window: 2026-12-01 to 2026-12-15
 
 ```bash
 # Clone and enter directory
+git clone https://github.com/IdalisNguyen/trama-solana-lab.git
 cd trama-solana-lab
 
 # Create virtual environment
@@ -45,7 +46,7 @@ pip install -e ".[dev]"
 cp .env.example .env
 # Edit .env with your COINGECKO_API_KEY
 
-# Start PostgreSQL
+# Start PostgreSQL (use `docker-compose up -d` on the older Compose v1 client)
 docker compose up -d
 
 # Initialize database
@@ -61,11 +62,16 @@ python -m lab universe fetch --top 30 --save
 # Fetch 180 days of all timeframes (15m, 1h, 4h, 1d)
 python -m lab fetch ohlcv --all --days 180 --tf all
 
-# Run backtest with Dip Desk Long strategy
-python -m lab backtest run --all --strategy dip_long --save
+# Run backtest with Dip Desk Long strategy.
+# Defaults are --fee 30 --slippage 30 (30 bps fee + 30 bps slippage each side).
+# Leave off --save until you want the run stored.
+python -m lab backtest run --all --strategy dip_long
+
+# Same window, paper shorts. Spot DEX cannot short, so this never sends an order.
+python -m lab backtest run --all --strategy dip_short
 
 # Or with the EMA crossover example
-python -m lab backtest run --all --strategy ema_cross --save
+python -m lab backtest run --all --strategy ema_cross
 
 # Generate signals with Dip Desk Long strategy
 python -m lab signals generate --all --strategy dip_long
@@ -74,9 +80,23 @@ python -m lab signals generate --all --strategy dip_long
 python -m lab quote check <TOKEN_MINT> <CANDLE_PRICE> --amount 1000 --decimals 8
 ```
 
+`dip_short` is paper-only. On this database, with the default 30 bps fee and 30 bps slippage each side, the command skips the 9 pools that have fewer than 100 stored 15m bars and finishes with:
+
+```text
+Totals: 780 trades, Gross PnL: $+43,133, Net PnL: $+17,119
+```
+
+`dip_long` on the same data finishes with:
+
+```text
+Totals: 484 trades, Gross PnL: $+252, Net PnL: $-5,009
+```
+
+The tables below break those totals down. A database that has not finished `fetch ohlcv` prints a shorter table.
+
 ### Dashboard
 
-The chart reads Solana pool candles from Coingecko and draws the open Dip Desk trade. It does not read the database and it does not place orders. Shorts stay paper-only.
+The chart reads Solana pool candles from Coingecko and draws the open Dip Desk trade. It does not place orders. Shorts stay paper-only. PostgreSQL has to be running before the server starts: startup creates the `dashboard_signals` table, and dismiss / close rows are stored there. Candle history is still fetched from Coingecko, not from the local candle tables.
 
 ```bash
 source venv/bin/activate
@@ -112,7 +132,7 @@ Based on the author's own trading rules, re-implemented from scratch.
 **Entry Conditions (all must be true):**
 1. **Dip Band**: Price is 3-5% below the 7-day high (168 1h bars)
 2. **15m Trigger**: VWAP reclaim OR higher low pattern on 15m
-3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal and the trade enters on the close of that 15m candle (`entry_mode = "immediate"`, the default). An optional `"retest"` mode waits for a later 15m close that retests the same FVG after price has closed back outside it. It can also expire after N bars and re-check the dip/rally conditions on the entry bar. In our backtests (24 Solana pools, 2026) the retest mode did not improve results.
+3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal and the trade enters on the close of that 15m candle (`entry_mode = "immediate"`, the default). An optional `"retest"` mode waits for a later 15m close that retests the same FVG after price has closed back outside it. It can also expire after N bars and re-check the dip/rally conditions on the entry bar. In our backtests (21 Solana pools with stored history, 2026) the retest mode did not improve results.
 4. **No Falling Knife**: 24h price change >= -2%
 
 **Exit Rules:**
@@ -127,7 +147,7 @@ Based on the author's own trading rules, re-implemented from scratch.
 **Entry Conditions (all must be true):**
 1. **Rally**: Price is >= 3% above the 7-day low
 2. **15m Trigger**: VWAP loss OR lower high pattern on 15m
-3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal and the trade enters on the close of that 15m candle (`entry_mode = "immediate"`, the default). An optional `"retest"` mode waits for a later 15m close that retests the same FVG after price has closed back outside it. It can also expire after N bars and re-check the dip/rally conditions on the entry bar. In our backtests (24 Solana pools, 2026) the retest mode did not improve results.
+3. **Zone**: Valid FVG/IFVG zone touch (not pure IFVG). That first touch is the signal and the trade enters on the close of that 15m candle (`entry_mode = "immediate"`, the default). An optional `"retest"` mode waits for a later 15m close that retests the same FVG after price has closed back outside it. It can also expire after N bars and re-check the dip/rally conditions on the entry bar. In our backtests (21 Solana pools with stored history, 2026) the retest mode did not improve results.
 4. **4h Trend**: Price < EMA50 on 4h
 5. **Daily Trend**: Price < EMA20 on 1d (or EMA unavailable)
 
@@ -172,6 +192,8 @@ This project uses the Coingecko Pro API (Analyst plan required) for:
 
 **Rate Limiting**: The client implements automatic rate limiting (default 500 req/min) with exponential backoff on errors.
 
+The free Analyst key used for this demo expires on 2026-12-31, after the track publishes results on 2026-12-22, so a public demo still has data through judging.
+
 ## How Solana is Used
 
 1. **Pool Data**: All OHLCV data comes from Solana DEX pools (Raydium, Orca, etc.) via Coingecko's onchain API
@@ -194,7 +216,7 @@ The strategies were originally designed for CEX (BTC/ETH on BingX). These adapta
 | **Signal evaluation** | On closed 15m candles; entry = that close |
 | **VWAP volume** | Uses USD volume from Coingecko |
 | **Gap handling** | Gaps are preserved; strategy skips missing bars |
-| **Costs** | Pool fee + slippage estimate in results |
+| **Costs** | Each side pays `--fee` plus `--slippage` (CLI default 30 bps + 30 bps). A thin extra slippage is added when the trade is large versus pool liquidity |
 | **Short positions** | Paper-only (labeled in output) |
 | **Zone dedup** | Relative precision (not 4 decimals) for tiny-price tokens |
 | **SMT label** | Dropped (requires BTC+ETH correlation) |
@@ -213,13 +235,47 @@ All timeframes are paginated to fetch full history (use `--days N` to control). 
 
 ## Results / Limitations
 
-Backtests on 24 Solana pools (Coingecko candles, 2026) with a pre-declared selection/check split:
+Paper backtest on the candles stored in this lab database. Capital is $1,000 per pool and the entry mode is the default `immediate`. Of 30 stored pools, 21 have at least 100 fifteen-minute bars. The other 9 are skipped. Gross PnL ignores trading costs. Net PnL includes them. Profit factor is winning dollars divided by losing dollars on that net PnL.
 
-- **Long** has negative expectancy in every tested entry-mode variant (PF below 1 after 10 bps costs). Treat long as research only.
-- **Short** is about break-even over the full history and positive mainly in the later period.
-- Entry-mode variants (`immediate` vs `retest`, with optional expiry/recheck) were compared on selection then checked out of sample: **nothing beat the immediate entry**. Defaults therefore keep `long_entry_mode` / `short_entry_mode = "immediate"`. Retest options remain available for later re-evaluation.
+The CLI default is `--fee 30 --slippage 30`: 30 bps of fee plus 30 bps of base slippage on the entry, and the same again on the exit. That is 60 bps per side before the liquidity add-on, about 120 bps round trip. Base slippage also grows by `0.5 * trade size / pool liquidity`. An earlier write-up that called this cost "10 bps" was wrong. The second table is the cheaper run `--fee 10 --slippage 0` (10 bps per side, no base slippage).
 
-Do not over-tune thresholds: the sample is small, and pools are correlated.
+### 21 pools, default 60 bps per side
+
+| Side | Trades | Gross | Net | Profit factor |
+|------|--------|-------|-----|---------------|
+| Long | 484 | +$252 | −$5,009 | 0.49 |
+| Short | 780 | +$43,133 | +$17,119 | 1.59 |
+
+Almost all of the short profit is one pool, SKHY/USDC: 29 trades, gross +$41,215, net +$23,303. The other 20 pools together are about +$919 gross and −$6,184 net on the short side. Those SKHY fills compound from a $1,000 start into sizes the pool could not take. The headline short profit is a paper result.
+
+### 21 pools, 10 bps per side (`--fee 10 --slippage 0`)
+
+| Side | Trades | Gross | Net | Profit factor |
+|------|--------|-------|-----|---------------|
+| Long | 484 | +$252 | −$1,225 | 0.85 |
+| Short | 780 | +$43,133 | +$28,862 | 2.04 |
+
+Gross does not change when the fee changes. The same SKHY shorts are net +$29,387 of the short total.
+
+### Dashboard pools (cbBTC/USDC, WETH/SOL, SOL/USDC)
+
+These are the three pools the chart watches.
+
+Default 60 bps per side (`--fee 30 --slippage 30`):
+
+| Side | Trades | Gross | Net | Profit factor |
+|------|--------|-------|-----|---------------|
+| Long | 62 | +$178 | −$537 | 0.55 |
+| Short | 100 | +$534 | −$634 | 0.63 |
+
+10 bps per side (`--fee 10 --slippage 0`):
+
+| Side | Trades | Gross | Net | Profit factor |
+|------|--------|-------|-----|---------------|
+| Long | 62 | +$178 | +$34 | 1.04 |
+| Short | 100 | +$534 | +$283 | 1.19 |
+
+Retest entry was compared with immediate entry on this same history and did not improve the result, so the default stays `immediate`. The sample is small and the pools move together. These tables record the run. The track does not require a profitable backtest.
 
 ## Project Structure
 
